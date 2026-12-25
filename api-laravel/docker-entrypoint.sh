@@ -24,16 +24,30 @@ set_env() {
 }
 for name in APP_ENV APP_DEBUG DB_CONNECTION DB_HOST DB_PORT DB_DATABASE DB_USERNAME DB_PASSWORD \
             MAIL_MAILER MAIL_HOST MAIL_PORT MAIL_FROM_ADDRESS \
-            CONTENT_SERVICE_URL CONTENT_SERVICE_KEY MIDTRANS_SERVER_KEY MIDTRANS_API_URL; do
+            CONTENT_SERVICE_URL CONTENT_SERVICE_KEY MIDTRANS_SERVER_KEY MIDTRANS_API_URL SEED_DEMO_DATA; do
   value="$(printenv "$name" || true)"
   if [ -n "$value" ]; then
     set_env "$name" "$value"
   fi
 done
 
-echo ">> Running migrations and seeding demo data..."
+# Demo data is added only to a new database, so changes made later in the admin panel survive
+# restarts. "New" means our courses table was not migrated yet (the Laravel skeleton may already
+# have run its own migrations). For an existing database run:
+#   docker compose exec api php artisan db:seed
+if php artisan migrate:status 2> /dev/null | grep -q "create_courses_table .* Ran"; then
+  new_database=0
+else
+  new_database=1
+fi
+
+echo ">> Running migrations..."
 php artisan migrate --force
-php artisan db:seed --force
+if [ "$new_database" = 1 ]; then
+  echo ">> New database: adding demo data..."
+  # A seeding problem is reported but does not keep the API from starting.
+  php artisan db:seed --force || echo ">> Demo data could not be added; run 'php artisan db:seed' later."
+fi
 
 # Runs scheduled jobs (expiring unpaid orders) in the background next to the web server.
 php artisan schedule:work &

@@ -49,6 +49,8 @@ services:
       CONTENT_SERVICE_URL: http://content-service:8080
       CONTENT_SERVICE_KEY: ${CONTENT_SERVICE_KEY:-dev-internal-key}
       MIDTRANS_SERVER_KEY: ${MIDTRANS_SERVER_KEY:-}
+      # Demo accounts and courses for a new database; empty means: only when APP_ENV is local.
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-}
     volumes:
       - api_data:/app
     depends_on:

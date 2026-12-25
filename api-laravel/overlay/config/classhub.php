@@ -19,6 +19,12 @@ return [
     // Where the web app lives; links in emails (password reset) point here.
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:8000/app/index.html'),
 
+    // Demo accounts and courses with known passwords (database/seeders/DemoSeeder.php). With
+    // SEED_DEMO_DATA unset or empty only these environments get them; anything but true is off.
+    'seed_demo_data' => in_array(env('SEED_DEMO_DATA'), [null, ''], true)
+        ? in_array(env('APP_ENV'), ['local', 'development', 'testing'], true)
+        : filter_var(env('SEED_DEMO_DATA'), FILTER_VALIDATE_BOOL),
+
     'otp' => [
         'ttl_minutes' => 10,
         'max_attempts' => 5,
