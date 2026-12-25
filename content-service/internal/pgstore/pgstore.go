@@ -78,20 +78,61 @@ CREATE TABLE IF NOT EXISTS tryouts (
 	created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_tryouts_course ON tryouts (course_id);
+
+CREATE TABLE IF NOT EXISTS questions (
+	id             BIGSERIAL PRIMARY KEY,
+	tryout_id      BIGINT      NOT NULL REFERENCES tryouts (id) ON DELETE CASCADE,
+	body           TEXT        NOT NULL,
+	options        JSONB       NOT NULL CHECK (jsonb_typeof(options) = 'array'
+	                                           AND jsonb_array_length(options) BETWEEN 4 AND 5),
+	correct_option CHAR(1)     NOT NULL CHECK (correct_option IN ('A', 'B', 'C', 'D', 'E')),
+	explanation    TEXT        NOT NULL DEFAULT '',
+	position       INT         NOT NULL DEFAULT 0,
+	created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_questions_tryout ON questions (tryout_id, position);
+
+CREATE TABLE IF NOT EXISTS attempts (
+	id            BIGSERIAL PRIMARY KEY,
+	tryout_id     BIGINT      NOT NULL REFERENCES tryouts (id) ON DELETE CASCADE,
+	user_id       BIGINT      NOT NULL,
+	started_at    TIMESTAMPTZ NOT NULL,
+	submitted_at  TIMESTAMPTZ,
+	score         INT         CHECK (score BETWEEN 0 AND 100),
+	correct_count INT         NOT NULL DEFAULT 0,
+	CHECK ((submitted_at IS NULL) = (score IS NULL))
+);
+-- At most one unsubmitted attempt per user and tryout, enforced by the database itself.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attempts_one_active ON attempts (tryout_id, user_id) WHERE submitted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_attempts_leaderboard ON attempts (tryout_id, user_id, score DESC) WHERE submitted_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS attempt_answers (
+	attempt_id    BIGINT  NOT NULL REFERENCES attempts (id) ON DELETE CASCADE,
+	question_id   BIGINT  NOT NULL REFERENCES questions (id) ON DELETE CASCADE,
+	chosen_option CHAR(1) NOT NULL CHECK (chosen_option IN ('A', 'B', 'C', 'D', 'E')),
+	PRIMARY KEY (attempt_id, question_id)
+);
 `
 	_, err := s.db.ExecContext(ctx, ddl)
 	return err
 }
 
-// SeedIfEmpty inserts demo content for the two demo courses created by the main API's seeder.
+// SeedIfEmpty inserts demo content for the two demo courses created by the main API's seeder,
+// then the demo tryout with questions (also added to databases seeded by an older version).
 func (s *Store) SeedIfEmpty(ctx context.Context) error {
 	var n int
 	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM materials`).Scan(&n); err != nil {
 		return err
 	}
-	if n > 0 {
-		return nil
+	if n == 0 {
+		if err := s.seedMaterialsAndTryouts(ctx); err != nil {
+			return err
+		}
 	}
+	return s.seedDemoTryout(ctx)
+}
+
+func (s *Store) seedMaterialsAndTryouts(ctx context.Context) error {
 	materials := []api.Material{
 		{CourseID: 1, Title: "Algebra basics (PDF)", Type: "pdf", URL: "https://example.com/algebra-basics.pdf", Position: 1},
 		{CourseID: 1, Title: "Linear equations walkthrough", Type: "video", URL: "https://example.com/linear-equations", Position: 2},

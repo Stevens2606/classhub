@@ -1,0 +1,112 @@
+package api
+
+import (
+	"errors"
+	"math"
+	"strings"
+	"time"
+)
+
+// Errors returned by the store. The handlers turn them into HTTP status codes.
+var (
+	ErrNotFound         = errors.New("not found")
+	ErrNoQuestions      = errors.New("tryout has no questions yet")
+	ErrAttemptSubmitted = errors.New("attempt is already submitted")
+	ErrAttemptExpired   = errors.New("time is up for this attempt")
+	ErrInvalidAnswer    = errors.New("question is not part of this tryout or the option does not exist")
+)
+
+const (
+	minOptions = 4
+	maxOptions = 5
+)
+
+// Question is a multiple choice question with its answer key.
+// It is never sent to a student as is: see publicQuestion and reviewQuestion in the handlers.
+type Question struct {
+	ID            int64    `json:"id"`
+	TryoutID      int64    `json:"tryout_id"`
+	Body          string   `json:"body"`
+	Options       []string `json:"options"`
+	CorrectOption string   `json:"correct_option"`
+	Explanation   string   `json:"explanation"`
+	Position      int      `json:"position"`
+}
+
+// Attempt is one student's run through a tryout.
+type Attempt struct {
+	ID           int64
+	TryoutID     int64
+	UserID       int64
+	StartedAt    time.Time
+	SubmittedAt  *time.Time
+	Score        *int
+	CorrectCount int
+}
+
+// AttemptDetail is everything needed to show an attempt: the attempt, its tryout,
+// the questions (with answer keys) and the student's answers keyed by question id.
+type AttemptDetail struct {
+	Attempt   Attempt
+	Tryout    Tryout
+	Questions []Question
+	Answers   map[int64]string
+}
+
+// LeaderboardEntry is the best submitted score of one user in a tryout.
+type LeaderboardEntry struct {
+	UserID       int64     `json:"user_id"`
+	Score        int       `json:"score"`
+	CorrectCount int       `json:"correct_count"`
+	SubmittedAt  time.Time `json:"submitted_at"`
+}
+
+// OptionLetter turns an option index (0, 1, ...) into its letter (A, B, ...).
+func OptionLetter(i int) string { return string(rune('A' + i)) }
+
+// OptionIndex turns a letter into an option index. It accepts lower case.
+func OptionIndex(letter string) (int, bool) {
+	letter = strings.ToUpper(strings.TrimSpace(letter))
+	if len(letter) != 1 || letter[0] < 'A' || letter[0] >= 'A'+maxOptions {
+		return 0, false
+	}
+	return int(letter[0] - 'A'), true
+}
+
+// Deadline is the moment an attempt stops accepting answers.
+func Deadline(startedAt time.Time, durationMinutes int) time.Time {
+	return startedAt.Add(time.Duration(durationMinutes) * time.Minute)
+}
+
+// CheckAnswerable says whether an attempt may still receive answers at time now.
+func CheckAnswerable(a Attempt, durationMinutes int, now time.Time) error {
+	if a.SubmittedAt != nil {
+		return ErrAttemptSubmitted
+	}
+	if !now.Before(Deadline(a.StartedAt, durationMinutes)) {
+		return ErrAttemptExpired
+	}
+	return nil
+}
+
+// FinishTime is the submitted_at to record: a late submit counts as handed in at the deadline.
+func FinishTime(a Attempt, durationMinutes int, now time.Time) time.Time {
+	if deadline := Deadline(a.StartedAt, durationMinutes); now.After(deadline) {
+		return deadline
+	}
+	return now
+}
+
+// Grade counts correct answers and scores them 0-100. Unanswered questions count as wrong.
+func Grade(questions []Question, answers map[int64]string) (correct, score int) {
+	if len(questions) == 0 {
+		return 0, 0
+	}
+	for _, q := range questions {
+		if chosen, ok := answers[q.ID]; ok && chosen == q.CorrectOption {
+			correct++
+		}
+	}
+	score = int(math.Round(float64(correct) * 100 / float64(len(questions))))
+	return correct, score
+}

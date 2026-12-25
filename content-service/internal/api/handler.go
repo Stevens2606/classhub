@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var validMaterialTypes = map[string]bool{"pdf": true, "video": true, "article": true}
@@ -16,18 +17,29 @@ var validMaterialTypes = map[string]bool{"pdf": true, "video": true, "article": 
 type Handler struct {
 	store Store
 	key   string
+	now   func() time.Time // replaced in tests to control the tryout timer
 }
 
 // New builds the router. Every route except /healthz requires the X-Internal-Key header,
 // because this service is only meant to be called by the main API, never by end users.
 func New(store Store, internalKey string) http.Handler {
-	h := &Handler{store: store, key: internalKey}
+	return newRouter(&Handler{store: store, key: internalKey, now: func() time.Time { return time.Now().UTC() }})
+}
+
+func newRouter(h *Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", h.health)
 	mux.Handle("GET /materials", h.auth(http.HandlerFunc(h.listMaterials)))
 	mux.Handle("POST /materials", h.auth(http.HandlerFunc(h.createMaterial)))
 	mux.Handle("GET /tryouts", h.auth(http.HandlerFunc(h.listTryouts)))
 	mux.Handle("POST /tryouts", h.auth(http.HandlerFunc(h.createTryout)))
+	mux.Handle("GET /tryouts/{id}", h.auth(http.HandlerFunc(h.getTryout)))
+	mux.Handle("POST /tryouts/{id}/questions", h.auth(http.HandlerFunc(h.createQuestion)))
+	mux.Handle("POST /tryouts/{id}/attempts", h.auth(http.HandlerFunc(h.startAttempt)))
+	mux.Handle("GET /tryouts/{id}/leaderboard", h.auth(http.HandlerFunc(h.leaderboard)))
+	mux.Handle("GET /attempts/{id}", h.auth(http.HandlerFunc(h.showAttempt)))
+	mux.Handle("PUT /attempts/{id}/answers", h.auth(http.HandlerFunc(h.saveAnswer)))
+	mux.Handle("POST /attempts/{id}/submit", h.auth(http.HandlerFunc(h.submitAttempt)))
 	return logRequests(mux)
 }
 
