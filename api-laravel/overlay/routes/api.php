@@ -2,9 +2,13 @@
 
 use App\Http\Controllers\Admin;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CertificateController;
 use App\Http\Controllers\CourseController;
+use App\Http\Controllers\LearningController;
 use App\Http\Controllers\OrderController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\PaymentWebhookController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PromoController;
 use App\Http\Controllers\TryoutController;
 use Illuminate\Support\Facades\Route;
@@ -14,10 +18,14 @@ Route::prefix('auth')->group(function () {
     Route::post('verify-otp', [AuthController::class, 'verifyOtp'])->middleware('throttle:10,1');
     Route::post('resend-otp', [AuthController::class, 'resendOtp'])->middleware('throttle:3,1');
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('forgot-password', [PasswordResetController::class, 'forgot'])->middleware('throttle:5,1,forgot-password');
+    Route::post('reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1,reset-password');
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('logout', [AuthController::class, 'logout']);
         Route::get('me', [AuthController::class, 'me']);
+        Route::put('me', [ProfileController::class, 'update'])->middleware('throttle:20,1,profile');
+        Route::put('password', [ProfileController::class, 'password'])->middleware('throttle:10,1,change-password');
     });
 });
 
@@ -25,11 +33,23 @@ Route::get('courses', [CourseController::class, 'index']);
 Route::get('courses/{course}', [CourseController::class, 'show']);
 
 // Called by Midtrans, so it cannot use token auth; it is protected by the payload signature instead.
+Route::get('certificates/{code}', [CertificateController::class, 'show'])->middleware('throttle:30,1,verify-certificate');
+
 Route::post('payments/midtrans/notification', [PaymentWebhookController::class, 'handle']);
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('courses/{course}/materials', [CourseController::class, 'materials']);
     Route::get('courses/{course}/tryouts', [CourseController::class, 'tryouts']);
+
+    // A prefix gives each group its own counter (without one, all throttles of a user share one).
+    Route::middleware('throttle:120,1,learning')->group(function () {
+        Route::get('me/courses', [LearningController::class, 'dashboard']);
+        Route::get('courses/{course}/progress', [LearningController::class, 'progress']);
+        Route::post('courses/{course}/materials/{material}/complete', [LearningController::class, 'complete'])->whereNumber('material');
+        Route::delete('courses/{course}/materials/{material}/complete', [LearningController::class, 'uncomplete'])->whereNumber('material');
+        Route::get('certificates', [CertificateController::class, 'index']);
+        Route::post('courses/{course}/certificate', [CertificateController::class, 'claim']);
+    });
 
     // Taking a tryout (only for students who paid for the tryout's course).
     Route::middleware('throttle:120,1')->group(function () {

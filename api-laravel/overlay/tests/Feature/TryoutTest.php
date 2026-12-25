@@ -191,6 +191,19 @@ class TryoutTest extends TestCase
             ->assertJsonPath('message', 'time is up for this attempt');
     }
 
+    public function test_a_used_up_attempt_limit_is_a_409(): void
+    {
+        $student = $this->paidStudent();
+        $this->fakeContent($this->tryoutRoute() + [
+            'POST /tryouts/'.self::TRYOUT_ID.'/attempts' => Http::response(['error' => 'no attempts left for this tryout'], 409),
+        ]);
+        Sanctum::actingAs($student);
+
+        $this->postJson('/api/tryouts/'.self::TRYOUT_ID.'/start')
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'no attempts left for this tryout');
+    }
+
     public function test_tryouts_degrade_to_503_when_the_content_service_is_down(): void
     {
         Http::fake(function () {

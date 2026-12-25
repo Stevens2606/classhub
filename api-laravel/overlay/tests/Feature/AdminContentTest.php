@@ -107,6 +107,56 @@ class AdminContentTest extends TestCase
         Http::assertSent(fn (Request $r) => $r->method() === 'POST' && $r['question_count'] === 0);
     }
 
+    public function test_a_new_tryout_gets_attempt_and_pass_settings(): void
+    {
+        $this->fakeContent(['POST /tryouts' => Http::response(['data' => ['id' => 9]], 201)]);
+        $this->actingAs($this->instructor);
+        $url = "/api/admin/courses/{$this->course->id}/tryouts";
+
+        $this->postJson($url, ['title' => 'Default', 'duration_minutes' => 30])->assertCreated();
+        $this->postJson($url, ['title' => 'Ketat', 'duration_minutes' => 30, 'max_attempts' => 2, 'pass_score' => 80])->assertCreated();
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST' && $r['title'] === 'Default' && $r['max_attempts'] === 0 && $r['pass_score'] === 70);
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST' && $r['title'] === 'Ketat' && $r['max_attempts'] === 2 && $r['pass_score'] === 80);
+    }
+
+    public function test_tryout_settings_are_validated(): void
+    {
+        Http::fake();
+        $this->actingAs($this->instructor);
+        $url = "/api/admin/courses/{$this->course->id}/tryouts";
+
+        foreach ([['max_attempts' => -1], ['max_attempts' => 21], ['max_attempts' => 'dua'], ['pass_score' => 101], ['pass_score' => -1]] as $bad) {
+            $this->postJson($url, ['title' => 'T', 'duration_minutes' => 30] + $bad)
+                ->assertStatus(422)->assertJsonValidationErrors(array_keys($bad));
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_updating_a_tryout_without_settings_keeps_the_current_ones(): void
+    {
+        $id = $this->course->id;
+        $this->fakeContent([
+            'GET /tryouts/9' => ['id' => 9, 'course_id' => $id, 'title' => 'Lama', 'duration_minutes' => 30, 'max_attempts' => 3, 'pass_score' => 75],
+            'PUT /tryouts/9' => fn (Request $r) => Http::response(['data' => $r->data()]),
+        ]);
+        $this->actingAs($this->instructor);
+
+        $this->putJson("/api/admin/courses/{$id}/tryouts/9", ['title' => 'Baru', 'duration_minutes' => 45])
+            ->assertOk()->assertJsonPath('data.max_attempts', 3)->assertJsonPath('data.pass_score', 75);
+        $this->putJson("/api/admin/courses/{$id}/tryouts/9", ['title' => 'Baru', 'duration_minutes' => 45, 'max_attempts' => 0, 'pass_score' => 60])
+            ->assertOk()->assertJsonPath('data.max_attempts', 0)->assertJsonPath('data.pass_score', 60);
+    }
+
+    public function test_a_tryout_of_another_course_cannot_be_updated(): void
+    {
+        $this->fakeContent(['GET /tryouts/9' => ['id' => 9, 'course_id' => 999, 'title' => 'X', 'duration_minutes' => 30]]);
+        $this->actingAs($this->instructor);
+
+        $this->putJson("/api/admin/courses/{$this->course->id}/tryouts/9", ['title' => 'Baru', 'duration_minutes' => 45])->assertNotFound();
+        $this->assertNoContentChanges();
+    }
+
     public function test_the_question_editor_shows_keys_only_for_a_tryout_of_this_course(): void
     {
         $this->fakeContent([

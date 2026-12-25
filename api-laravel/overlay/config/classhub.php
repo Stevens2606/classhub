@@ -16,6 +16,9 @@ return [
         'api_url' => env('MIDTRANS_API_URL', 'https://api.sandbox.midtrans.com'),
     ],
 
+    // Where the web app lives; links in emails (password reset) point here.
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:8000/app/index.html'),
+
     'otp' => [
         'ttl_minutes' => 10,
         'max_attempts' => 5,

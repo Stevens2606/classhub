@@ -22,6 +22,16 @@ class ContentServiceClient
         return $this->request()->get('/tryouts', ['course_id' => $courseId])->throw()->json('data', []);
     }
 
+    /**
+     * One student's attempts used and best score for every tryout of a course.
+     *
+     * @return list<array{tryout_id: int, attempts_used: int, best_score: int|null}>
+     */
+    public function courseResults(int $courseId, int $userId): array
+    {
+        return $this->request()->get("/courses/{$courseId}/results", ['user_id' => $userId])->throw()->json('data', []);
+    }
+
     public function tryout(int $tryoutId): array
     {
         return $this->request()->get("/tryouts/{$tryoutId}")->throw()->json('data', []);

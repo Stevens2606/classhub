@@ -22,6 +22,10 @@ class ContentController extends Controller
 
     private const UNAVAILABLE = 'Course content is temporarily unavailable. Please try again later.';
 
+    private const DEFAULT_PASS_SCORE = 70;
+
+    private const MAX_ATTEMPTS_LIMIT = 20;
+
     public function __construct(private readonly ContentServiceClient $content)
     {
     }
@@ -73,12 +77,18 @@ class ContentController extends Controller
         return $this->guard(fn () => response()->json(['data' => $this->content->createTryout($course->id, $data)], 201));
     }
 
+    /** max_attempts and pass_score keep their current value when the request leaves them out. */
     public function updateTryout(Request $request, Course $course, int $tryout): JsonResponse
     {
         Gate::authorize('manage', $course);
-        $data = $this->validateTryout($request);
+        $data = $this->validateTryout($request, update: true);
 
-        return $this->guard(fn () => response()->json(['data' => $this->content->updateTryout($course->id, $tryout, $data)]));
+        return $this->forTryout($course, $tryout, fn (array $current) => response()->json([
+            'data' => $this->content->updateTryout($course->id, $tryout, $data + [
+                'max_attempts' => (int) ($current['max_attempts'] ?? 0),
+                'pass_score' => (int) ($current['pass_score'] ?? self::DEFAULT_PASS_SCORE),
+            ]),
+        ]));
     }
 
     public function destroyTryout(Course $course, int $tryout): JsonResponse
@@ -166,12 +176,17 @@ class ContentController extends Controller
         ]);
     }
 
-    private function validateTryout(Request $request): array
+    /** max_attempts 0 means no limit. A new tryout defaults to no limit and a pass score of 70. */
+    private function validateTryout(Request $request, bool $update = false): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'title' => ['required', 'string', 'max:200'],
             'duration_minutes' => ['required', 'integer', 'min:1', 'max:300'],
+            'max_attempts' => ['sometimes', 'integer', 'min:0', 'max:'.self::MAX_ATTEMPTS_LIMIT],
+            'pass_score' => ['sometimes', 'integer', 'min:0', 'max:100'],
         ]);
+
+        return $update ? $data : $data + ['max_attempts' => 0, 'pass_score' => self::DEFAULT_PASS_SCORE];
     }
 
     private function validateQuestion(Request $request, bool $update = false): array

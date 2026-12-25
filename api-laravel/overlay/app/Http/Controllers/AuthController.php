@@ -67,7 +67,7 @@ class AuthController extends Controller
 
         return response()->json([
             'token' => $user->createToken('api')->plainTextToken,
-            'user' => $this->present($user),
+            'user' => self::present($user),
         ]);
     }
 
@@ -88,7 +88,7 @@ class AuthController extends Controller
 
         return response()->json([
             'token' => $user->createToken('api')->plainTextToken,
-            'user' => $this->present($user),
+            'user' => self::present($user),
         ]);
     }
 
@@ -101,7 +101,7 @@ class AuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json(['user' => $this->present($request->user())]);
+        return response()->json(['user' => self::present($request->user())]);
     }
 
     private function sendOtp(User $user): void
@@ -119,7 +119,7 @@ class AuthController extends Controller
         Mail::to($user->email)->send(new OtpMail($code, $ttl));
     }
 
-    private function present(User $user): array
+    public static function present(User $user): array
     {
         return ['id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'role' => $user->role ?? User::STUDENT];
     }
