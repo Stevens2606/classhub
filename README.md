@@ -133,30 +133,42 @@ Screenshots from a local run with Docker Compose.
 
 ### Web interface
 
-A small web app on top of the same API (plain JavaScript and Tailwind, served by Laravel at `http://localhost:8000`).
+A web app in Indonesian on top of the same API (plain JavaScript and Tailwind, served by Laravel at `http://localhost:8000`). The design takes its cue from the exam answer sheet (lembar jawaban): answer options and the question navigator are lettered and numbered bubbles that fill in when chosen.
 
-**Course list**
+**Course list**: a short introduction, then the courses, with the ones you own marked
 
 ![Course list](docs/images/ui-courses.png)
 
-**Checkout with a promo code**
+**Checkout**: original price, promo discount and total, with a clear valid or invalid promo message
 
 ![Checkout with promo code](docs/images/ui-checkout.png)
 
-**My course: materials and tryouts from the Go service**
+**Learning page**: materials in a sidebar, with separate tabs for materials and tryouts
 
 ![Course materials and tryouts](docs/images/ui-learn.png)
 
-**Content service stopped.** The page shows a warning, the rest of the app keeps working.
+**Taking a tryout**: a countdown that turns red under 5 minutes, one question per screen, and an answer sheet that shows which questions are answered. Every choice is saved right away, and the tryout is submitted by itself when time runs out.
 
-![Content service down banner](docs/images/ui-service-down.png)
+![Taking a tryout](docs/images/ui-tryout.png)
+
+**Result**: the score, correct, wrong and empty counts, and a review of every question (your answer, the key and the explanation)
+
+![Tryout result](docs/images/ui-result.png)
+
+**Leaderboard**: top 10, best score per student, with your own row highlighted
+
+![Tryout leaderboard](docs/images/ui-leaderboard.png)
+
+**Content service stopped.** The page explains what is unavailable, and the rest of the app keeps working.
+
+![Content service down](docs/images/ui-service-down.png)
 
 ## Tech stack
 
 - **Laravel 13** (PHP 8.4), Laravel Sanctum, Laravel Mail
 - **Go 1.24**, standard library `net/http`, `database/sql` with `lib/pq`
 - **PostgreSQL 16**, one database per service
-- **Plain JavaScript + Tailwind CSS** (CDN) for the demo web interface, no build step
+- **Plain JavaScript + Tailwind CSS** (CDN) and the Plus Jakarta Sans font for the web interface, no build step
 - **Docker Compose**, Mailpit for reading OTP emails locally
 - **GitHub Actions** for Go tests, Laravel feature tests, and PHP syntax checks
 
@@ -182,15 +194,16 @@ Optional: copy `.env.example` to `.env` and add a [Midtrans sandbox](https://das
 
 ## Web interface
 
-Open **http://localhost:8000** after the stack is running. The demo web app covers the whole flow:
+Open **http://localhost:8000** after the stack is running. The web app covers the whole flow:
 
-1. Sign up and verify the email OTP (read the code in Mailpit)
+1. Sign up and verify the email OTP in six boxes (read the code in Mailpit; pasting the code also works)
 2. Browse courses and open a course page
 3. Checkout with a promo code and see the price update
 4. Place the order, then pay (Midtrans sandbox page, or the local `simulate-paid` button when no key is set)
-5. Open the course to see materials and tryouts from the Go service. If that service is down, the page shows a warning and the rest keeps working.
+5. Open the course to read materials, then start a tryout from the Tryout tab
+6. Answer the questions before the timer runs out, submit, read the review, and check the leaderboard
 
-It is a small single page app in `api-laravel/overlay/public/app`, built only to demonstrate the backend.
+It is a single page app in `api-laravel/overlay/public/app` (`app.js` is the router, the pages live in `js/`). It works at phone and laptop widths, can be used with the keyboard, and escapes all data from the API before showing it.
 
 ## Try it with curl
 
@@ -295,7 +308,7 @@ classhub/
 │       ├── app/Services/         # Midtrans, content client, pricing
 │       ├── app/Models/
 │       ├── database/             # migrations and seeder
-│       ├── public/app/           # demo web interface (HTML, Tailwind, JavaScript)
+│       ├── public/app/           # web interface (HTML, Tailwind, JavaScript pages in js/)
 │       └── routes/              # api.php and web.php
 ├── content-service/              # Go microservice
 │   ├── cmd/server/main.go

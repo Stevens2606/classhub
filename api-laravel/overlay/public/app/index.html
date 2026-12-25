@@ -1,31 +1,83 @@
 <!doctype html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ClassHub</title>
-  <!-- Tailwind Play CDN keeps this demo free of any build step. -->
+  <title>ClassHub | Kursus dan tryout online</title>
+  <meta name="description" content="Kursus online dan tryout berwaktu untuk siswa SMA.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Tailwind Play CDN keeps the web app free of any build step. -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Design tokens: one primary colour (chalkboard green), neutrals, one radius, one shadow.
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#EEF6F3', 100: '#D5EBE3', 200: '#ABD6C7', 300: '#7DBFA9', 500: '#2A8C72',
+              600: '#1E7360', 700: '#175C4D', 800: '#134A3F', 900: '#0F3B33',
+            },
+            ink: '#142420',
+            muted: '#56645F',
+            line: '#DCE3E0',
+            paper: '#F5F7F6',
+            danger: { 50: '#FEF3F2', 200: '#FECDCA', 600: '#B42318', 700: '#912018' },
+          },
+          fontFamily: { sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'] },
+          borderRadius: { card: '12px' },
+          boxShadow: { card: '0 1px 2px rgba(20,36,32,.05), 0 6px 20px -8px rgba(20,36,32,.12)' },
+          maxWidth: { page: '72rem' },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root { color-scheme: light; }
+    body { font-feature-settings: "ss01"; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    /* One visible focus style for every interactive element. */
+    :focus-visible { outline: 2px solid #1E7360; outline-offset: 2px; border-radius: 6px; }
+    /* Headings receive focus from code after navigation; they are not controls, so no ring. */
+    [tabindex="-1"]:focus { outline: none; }
+    .skeleton { background: linear-gradient(90deg, #E8EDEB 0%, #F1F4F3 50%, #E8EDEB 100%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; border-radius: 8px; }
+    @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+    /* Dotted exercise paper texture for course thumbnails, on its own layer so it never resizes the gradient. */
+    .graph::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.22) 1px, transparent 1.6px); background-size: 16px 16px; pointer-events: none; }
+    /* Answer sheet bubble: shading in an option is the one animated moment. */
+    .bubble { transition: background-color .15s ease, color .15s ease, border-color .15s ease; }
+    dialog::backdrop { background: rgba(20,36,32,.45); }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+    }
+  </style>
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-800 antialiased">
-  <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
-    <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-      <a href="#/courses" class="flex items-center gap-2 text-lg font-bold text-slate-900">
-        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">C</span>
-        ClassHub
-      </a>
-      <nav id="nav" class="flex items-center gap-1 text-sm font-medium"></nav>
+<body class="flex min-h-screen flex-col bg-paper font-sans text-ink antialiased">
+  <a href="#view" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-card focus:bg-white focus:px-4 focus:py-2 focus:shadow-card">Lewati ke konten</a>
+
+  <header id="header" class="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur"></header>
+
+  <main id="view" tabindex="-1" class="mx-auto w-full max-w-page flex-1 px-4 py-8 sm:px-6 sm:py-10 focus:outline-none"></main>
+
+  <footer class="border-t border-line bg-white">
+    <div class="mx-auto flex max-w-page flex-col gap-2 px-4 py-6 text-sm text-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <p>&copy; 2026 ClassHub. Kursus dan tryout untuk siswa SMA.</p>
+      <p>Pembayaran memakai Midtrans mode sandbox, tidak ada uang sungguhan.</p>
     </div>
-  </header>
-
-  <main id="view" class="mx-auto max-w-6xl px-4 py-10"></main>
-
-  <footer class="mx-auto max-w-6xl px-4 pb-10 text-center text-xs text-slate-400">
-    ClassHub demo: Laravel API + Go content service. Payments run in Midtrans sandbox mode.
   </footer>
 
-  <div id="toast" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2"></div>
+  <div id="toast" class="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-6 sm:items-end" role="status" aria-live="polite"></div>
 
+  <!-- Plain scripts in order: shared helpers first, the router last. -->
+  <script src="js/core.js"></script>
+  <script src="js/layout.js"></script>
+  <script src="js/courses.js"></script>
+  <script src="js/checkout.js"></script>
+  <script src="js/learn.js"></script>
+  <script src="js/tryout.js"></script>
+  <script src="js/auth.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
