@@ -19,7 +19,9 @@ type Store interface {
 
 	// GetTryout returns ErrNotFound if the tryout does not exist.
 	GetTryout(ctx context.Context, id int64) (Tryout, error)
-	// CreateQuestion returns ErrNotFound if q.TryoutID does not exist.
+	// CreateQuestion returns ErrNotFound if q.TryoutID does not exist, and ErrQuestionsLocked
+	// once the tryout has attempts (as do UpdateQuestion and DeleteQuestion). Adding or deleting
+	// questions keeps the tryout's question_count equal to the real number of questions.
 	CreateQuestion(ctx context.Context, q *Question) error
 	// StartAttempt returns the user's active attempt if there is one that is still running
 	// (resumed is true), otherwise closes an expired one and creates a new attempt.
@@ -31,4 +33,19 @@ type Store interface {
 	SubmitAttempt(ctx context.Context, attemptID int64, now time.Time) error
 	// Leaderboard returns the best submitted score per user, highest first.
 	Leaderboard(ctx context.Context, tryoutID int64, limit int) ([]LeaderboardEntry, error)
+
+	// Content management. Each method returns ErrNotFound when the row does not exist or
+	// belongs to another course (materials, tryouts) or tryout (questions).
+	UpdateMaterial(ctx context.Context, m *Material) error
+	DeleteMaterial(ctx context.Context, id, courseID int64) error
+	// UpdateTryout changes title and duration, and fills t.QuestionCount from the database.
+	UpdateTryout(ctx context.Context, t *Tryout) error
+	// DeleteTryout returns ErrTryoutHasAttempts when a student has already started it.
+	DeleteTryout(ctx context.Context, id, courseID int64) error
+	ListQuestions(ctx context.Context, tryoutID int64) ([]Question, error)
+	UpdateQuestion(ctx context.Context, q *Question) error
+	DeleteQuestion(ctx context.Context, tryoutID, id int64) error
+	// DeleteCourseContent removes all materials and tryouts of a course in one transaction,
+	// or nothing (ErrTryoutHasAttempts) if a student has started one of its tryouts.
+	DeleteCourseContent(ctx context.Context, courseID int64) error
 }

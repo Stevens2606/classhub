@@ -167,13 +167,131 @@ func (f *fakeStore) GetTryout(_ context.Context, id int64) (Tryout, error) {
 	return Tryout{}, ErrNotFound
 }
 
+func (f *fakeStore) hasAttempts(tryoutID int64) bool {
+	for _, a := range f.attempts {
+		if a.TryoutID == tryoutID {
+			return true
+		}
+	}
+	return false
+}
+
 func (f *fakeStore) CreateQuestion(ctx context.Context, q *Question) error {
 	if _, err := f.GetTryout(ctx, q.TryoutID); err != nil {
 		return err
 	}
+	if f.hasAttempts(q.TryoutID) {
+		return ErrQuestionsLocked
+	}
 	q.ID = int64(len(f.questions) + 1)
 	f.questions = append(f.questions, *q)
+	f.syncCount(q.TryoutID)
 	return nil
+}
+
+func (f *fakeStore) syncCount(tryoutID int64) {
+	for i := range f.tryouts {
+		if f.tryouts[i].ID == tryoutID {
+			f.tryouts[i].QuestionCount = len(f.tryoutQuestions(tryoutID))
+		}
+	}
+}
+
+func (f *fakeStore) UpdateMaterial(_ context.Context, m *Material) error {
+	for i := range f.materials {
+		if f.materials[i].ID == m.ID && f.materials[i].CourseID == m.CourseID {
+			f.materials[i] = *m
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (f *fakeStore) DeleteMaterial(_ context.Context, id, courseID int64) error {
+	for i, m := range f.materials {
+		if m.ID == id && m.CourseID == courseID {
+			f.materials = append(f.materials[:i], f.materials[i+1:]...)
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (f *fakeStore) UpdateTryout(_ context.Context, t *Tryout) error {
+	for i := range f.tryouts {
+		if f.tryouts[i].ID == t.ID && f.tryouts[i].CourseID == t.CourseID {
+			f.tryouts[i].Title, f.tryouts[i].DurationMinutes = t.Title, t.DurationMinutes
+			t.QuestionCount = f.tryouts[i].QuestionCount
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (f *fakeStore) DeleteTryout(_ context.Context, id, courseID int64) error {
+	for i, t := range f.tryouts {
+		if t.ID != id || t.CourseID != courseID {
+			continue
+		}
+		for _, a := range f.attempts {
+			if a.TryoutID == id {
+				return ErrTryoutHasAttempts
+			}
+		}
+		f.tryouts = append(f.tryouts[:i], f.tryouts[i+1:]...)
+		return nil
+	}
+	return ErrNotFound
+}
+
+func (f *fakeStore) DeleteCourseContent(_ context.Context, courseID int64) error {
+	var keepTryouts []Tryout
+	for _, t := range f.tryouts {
+		if t.CourseID != courseID {
+			keepTryouts = append(keepTryouts, t)
+		} else if f.hasAttempts(t.ID) {
+			return ErrTryoutHasAttempts
+		}
+	}
+	var keepMaterials []Material
+	for _, m := range f.materials {
+		if m.CourseID != courseID {
+			keepMaterials = append(keepMaterials, m)
+		}
+	}
+	f.tryouts, f.materials = keepTryouts, keepMaterials
+	return nil
+}
+
+func (f *fakeStore) ListQuestions(_ context.Context, tryoutID int64) ([]Question, error) {
+	return f.tryoutQuestions(tryoutID), nil
+}
+
+func (f *fakeStore) UpdateQuestion(_ context.Context, q *Question) error {
+	if f.hasAttempts(q.TryoutID) {
+		return ErrQuestionsLocked
+	}
+	for i := range f.questions {
+		if f.questions[i].ID == q.ID && f.questions[i].TryoutID == q.TryoutID {
+			f.questions[i] = *q
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (f *fakeStore) DeleteQuestion(_ context.Context, tryoutID, id int64) error {
+	if f.hasAttempts(tryoutID) {
+		return ErrQuestionsLocked
+	}
+	for i, q := range f.questions {
+		if q.ID == id && q.TryoutID == tryoutID {
+			f.questions = append(f.questions[:i], f.questions[i+1:]...)
+			f.syncCount(tryoutID)
+			return nil
+		}
+	}
+	return ErrNotFound
 }
 
 func (f *fakeStore) tryoutQuestions(tryoutID int64) []Question {

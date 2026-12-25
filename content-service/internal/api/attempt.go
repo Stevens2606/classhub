@@ -14,6 +14,11 @@ var (
 	ErrAttemptSubmitted = errors.New("attempt is already submitted")
 	ErrAttemptExpired   = errors.New("time is up for this attempt")
 	ErrInvalidAnswer    = errors.New("question is not part of this tryout or the option does not exist")
+	// ErrTryoutHasAttempts protects students' results: a tryout someone has taken cannot be deleted.
+	ErrTryoutHasAttempts = errors.New("tryout already has attempts and cannot be deleted")
+	// ErrQuestionsLocked keeps scores comparable: once someone has started a tryout, its
+	// questions and answer keys no longer change.
+	ErrQuestionsLocked = errors.New("tryout already has attempts; its questions can no longer be changed")
 )
 
 const (

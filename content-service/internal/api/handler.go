@@ -31,10 +31,18 @@ func newRouter(h *Handler) http.Handler {
 	mux.HandleFunc("GET /healthz", h.health)
 	mux.Handle("GET /materials", h.auth(http.HandlerFunc(h.listMaterials)))
 	mux.Handle("POST /materials", h.auth(http.HandlerFunc(h.createMaterial)))
+	mux.Handle("PUT /materials/{id}", h.auth(http.HandlerFunc(h.updateMaterial)))
+	mux.Handle("DELETE /materials/{id}", h.auth(http.HandlerFunc(h.deleteMaterial)))
+	mux.Handle("DELETE /courses/{id}/content", h.auth(http.HandlerFunc(h.deleteCourseContent)))
 	mux.Handle("GET /tryouts", h.auth(http.HandlerFunc(h.listTryouts)))
 	mux.Handle("POST /tryouts", h.auth(http.HandlerFunc(h.createTryout)))
 	mux.Handle("GET /tryouts/{id}", h.auth(http.HandlerFunc(h.getTryout)))
+	mux.Handle("PUT /tryouts/{id}", h.auth(http.HandlerFunc(h.updateTryout)))
+	mux.Handle("DELETE /tryouts/{id}", h.auth(http.HandlerFunc(h.deleteTryout)))
+	mux.Handle("GET /tryouts/{id}/questions", h.auth(http.HandlerFunc(h.listQuestions)))
 	mux.Handle("POST /tryouts/{id}/questions", h.auth(http.HandlerFunc(h.createQuestion)))
+	mux.Handle("PUT /tryouts/{id}/questions/{qid}", h.auth(http.HandlerFunc(h.updateQuestion)))
+	mux.Handle("DELETE /tryouts/{id}/questions/{qid}", h.auth(http.HandlerFunc(h.deleteQuestion)))
 	mux.Handle("POST /tryouts/{id}/attempts", h.auth(http.HandlerFunc(h.startAttempt)))
 	mux.Handle("GET /tryouts/{id}/leaderboard", h.auth(http.HandlerFunc(h.leaderboard)))
 	mux.Handle("GET /attempts/{id}", h.auth(http.HandlerFunc(h.showAttempt)))
@@ -84,23 +92,33 @@ func (h *Handler) createMaterial(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	in.Title = strings.TrimSpace(in.Title)
-	switch {
-	case in.CourseID <= 0:
-		writeError(w, http.StatusUnprocessableEntity, "course_id must be a positive number")
-	case in.Title == "" || len(in.Title) > 200:
-		writeError(w, http.StatusUnprocessableEntity, "title is required (max 200 characters)")
-	case !validMaterialTypes[in.Type]:
-		writeError(w, http.StatusUnprocessableEntity, "type must be one of: pdf, video, article")
-	case !strings.HasPrefix(in.URL, "http://") && !strings.HasPrefix(in.URL, "https://"):
-		writeError(w, http.StatusUnprocessableEntity, "url must start with http:// or https://")
-	default:
-		if err := h.store.CreateMaterial(r.Context(), &in); err != nil {
-			serverError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusCreated, map[string]any{"data": in})
+	if msg := normalizeMaterial(&in); msg != "" {
+		writeError(w, http.StatusUnprocessableEntity, msg)
+		return
 	}
+	if err := h.store.CreateMaterial(r.Context(), &in); err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"data": in})
+}
+
+// normalizeMaterial trims the input and returns a validation message, or "" when it is valid.
+func normalizeMaterial(m *Material) string {
+	m.Title = strings.TrimSpace(m.Title)
+	switch {
+	case m.CourseID <= 0:
+		return "course_id must be a positive number"
+	case m.Title == "" || len(m.Title) > 200:
+		return "title is required (max 200 characters)"
+	case !validMaterialTypes[m.Type]:
+		return "type must be one of: pdf, video, article"
+	case !strings.HasPrefix(m.URL, "http://") && !strings.HasPrefix(m.URL, "https://"):
+		return "url must start with http:// or https://"
+	case m.Position < 0:
+		return "position must not be negative"
+	}
+	return ""
 }
 
 func (h *Handler) listTryouts(w http.ResponseWriter, r *http.Request) {
@@ -125,23 +143,32 @@ func (h *Handler) createTryout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	in.Title = strings.TrimSpace(in.Title)
-	switch {
-	case in.CourseID <= 0:
-		writeError(w, http.StatusUnprocessableEntity, "course_id must be a positive number")
-	case in.Title == "" || len(in.Title) > 200:
-		writeError(w, http.StatusUnprocessableEntity, "title is required (max 200 characters)")
-	case in.DurationMinutes < 1 || in.DurationMinutes > 300:
-		writeError(w, http.StatusUnprocessableEntity, "duration_minutes must be between 1 and 300")
-	case in.QuestionCount < 1 || in.QuestionCount > 200:
-		writeError(w, http.StatusUnprocessableEntity, "question_count must be between 1 and 200")
-	default:
-		if err := h.store.CreateTryout(r.Context(), &in); err != nil {
-			serverError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusCreated, map[string]any{"data": in})
+	if msg := normalizeTryout(&in); msg != "" {
+		writeError(w, http.StatusUnprocessableEntity, msg)
+		return
 	}
+	if err := h.store.CreateTryout(r.Context(), &in); err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"data": in})
+}
+
+// normalizeTryout trims the input and returns a validation message, or "" when it is valid.
+// question_count may be 0 for a new tryout: it follows the real questions once they are added.
+func normalizeTryout(t *Tryout) string {
+	t.Title = strings.TrimSpace(t.Title)
+	switch {
+	case t.CourseID <= 0:
+		return "course_id must be a positive number"
+	case t.Title == "" || len(t.Title) > 200:
+		return "title is required (max 200 characters)"
+	case t.DurationMinutes < 1 || t.DurationMinutes > 300:
+		return "duration_minutes must be between 1 and 300"
+	case t.QuestionCount < 0 || t.QuestionCount > 200:
+		return "question_count must be between 0 and 200"
+	}
+	return ""
 }
 
 func courseIDFromQuery(w http.ResponseWriter, r *http.Request) (int64, bool) {

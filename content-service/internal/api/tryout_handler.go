@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -290,12 +289,7 @@ func toPublic(q Question, answers map[int64]string) publicQuestion {
 }
 
 func idFromPath(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
-		writeError(w, http.StatusNotFound, "not found")
-		return 0, false
-	}
-	return id, true
+	return pathID(w, r, "id")
 }
 
 // storeError maps the store's domain errors to HTTP responses.
@@ -305,7 +299,7 @@ func storeError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, ErrNoQuestions), errors.Is(err, ErrInvalidAnswer):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
-	case errors.Is(err, ErrAttemptSubmitted), errors.Is(err, ErrAttemptExpired):
+	case errors.Is(err, ErrAttemptSubmitted), errors.Is(err, ErrAttemptExpired), errors.Is(err, ErrTryoutHasAttempts), errors.Is(err, ErrQuestionsLocked):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		serverError(w, err)

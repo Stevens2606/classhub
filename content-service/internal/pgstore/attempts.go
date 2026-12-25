@@ -30,7 +30,12 @@ func (s *Store) GetTryout(ctx context.Context, id int64) (api.Tryout, error) {
 }
 
 func (s *Store) CreateQuestion(ctx context.Context, q *api.Question) error {
-	return createQuestion(ctx, s.db, q)
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		if err := lockQuestionsForEdit(ctx, tx, q.TryoutID); err != nil {
+			return err
+		}
+		return createQuestion(ctx, tx, q)
+	})
 }
 
 // queryRower is satisfied by both *sql.DB and *sql.Tx.
@@ -54,7 +59,7 @@ func createQuestion(ctx context.Context, db queryRower, q *api.Question) error {
 	if err != nil {
 		return fmt.Errorf("create question: %w", err)
 	}
-	return nil
+	return syncQuestionCount(ctx, db, q.TryoutID)
 }
 
 // StartAttempt runs in one transaction. The partial unique index uq_attempts_one_active is
@@ -64,15 +69,21 @@ func (s *Store) StartAttempt(ctx context.Context, tryoutID, userID int64, now ti
 	var id int64
 	var resumed bool
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		// The share lock waits for a running question edit or tryout delete (they lock the row
+		// FOR UPDATE) and keeps the tryout from being deleted until this attempt is committed.
+		// The count is a separate statement so it sees what such an edit committed.
 		var duration, questions int
 		err := tx.QueryRowContext(ctx,
-			`SELECT t.duration_minutes, (SELECT count(*) FROM questions q WHERE q.tryout_id = t.id)
-			 FROM tryouts t WHERE t.id = $1`, tryoutID).Scan(&duration, &questions)
+			`SELECT duration_minutes FROM tryouts WHERE id = $1 FOR SHARE`, tryoutID).Scan(&duration)
 		if errors.Is(err, sql.ErrNoRows) {
 			return api.ErrNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("load tryout: %w", err)
+		}
+		if err := tx.QueryRowContext(ctx,
+			`SELECT count(*) FROM questions WHERE tryout_id = $1`, tryoutID).Scan(&questions); err != nil {
+			return fmt.Errorf("count questions: %w", err)
 		}
 		if questions == 0 {
 			return api.ErrNoQuestions
