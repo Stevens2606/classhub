@@ -1,0 +1,1532 @@
+openapi: 3.1.0
+info:
+  title: ClassHub API
+  version: "1.0.0"
+  summary: Online courses with tryouts, payments, progress and certificates.
+  description: |
+    The public API of ClassHub (Laravel). Course materials, tryouts and attempts are stored by the
+    Go content service; the API checks access and forwards those requests, so they all appear here.
+
+    **Authentication**: log in (or verify the OTP after registering) to get a token, then send
+    `Authorization: Bearer <token>`. Send `Accept: application/json` to get JSON errors.
+
+    **Roles**: `student` (default), `instructor` (manages their own courses) and `admin`
+    (everything, including promos, reports, refund cases and user roles).
+
+    **Errors** always have a `message`; validation errors (422) also have `errors` per field.
+    When the content service is down, content endpoints answer 503 and the rest keeps working.
+    Rate limits answer 429 with a `Retry-After` header.
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8000/api
+    description: Local (docker compose up)
+
+tags:
+  - name: Auth
+  - name: Profile
+  - name: Courses
+    description: Catalog (public) and course content (only after paying).
+  - name: Learning
+    description: Progress, owned courses and certificates.
+  - name: Tryouts
+  - name: Orders
+    description: Promo codes, checkout and the order lifecycle.
+  - name: Payments
+  - name: Admin courses
+    description: For admins and instructors. Instructors only see and change their own courses.
+  - name: Admin
+    description: Admin only.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Create an account and email a 6-digit code
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: { type: string, maxLength: 100, example: Rina Wulandari }
+                email: { type: string, format: email, example: rina@example.com }
+                password: { type: string, minLength: 8, maxLength: 100, example: password123 }
+      responses:
+        "201": { $ref: "#/components/responses/Message" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/verify-otp:
+    post:
+      tags: [Auth]
+      summary: Verify the emailed code and get a token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, otp]
+              properties:
+                email: { type: string, format: email }
+                otp: { type: string, pattern: "^[0-9]{6}$", example: "482913" }
+      responses:
+        "200": { $ref: "#/components/responses/Token" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/resend-otp:
+    post:
+      tags: [Auth]
+      summary: Send a new code (same answer whether the account exists or not)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: siswa@classhub.test }
+                password: { type: string, example: siswa12345 }
+      responses:
+        "200": { $ref: "#/components/responses/Token" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403":
+          description: The email is not verified yet.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke the current token
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Email a one-time reset link
+      description: Only verified accounts get an email; the answer is the same for every address.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Set a new password with the emailed token
+      description: Signs out every device. A token works once and expires after 60 minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, email, password, password_confirmation]
+              properties:
+                token: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8, maxLength: 100 }
+                password_confirmation: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+        "422":
+          description: Invalid or expired token, or invalid fields.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ValidationError" } } }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/me:
+    get:
+      tags: [Profile]
+      summary: The logged-in user
+      responses:
+        "200": { $ref: "#/components/responses/UserEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    put:
+      tags: [Profile]
+      summary: Change your name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+      responses:
+        "200": { $ref: "#/components/responses/UserEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /auth/password:
+    put:
+      tags: [Profile]
+      summary: Change your password (other devices are signed out)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, password, password_confirmation]
+              properties:
+                current_password: { type: string }
+                password: { type: string, minLength: 8, maxLength: 100, description: Must differ from the current password. }
+                password_confirmation: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /courses:
+    get:
+      tags: [Courses]
+      summary: Published courses
+      security: []
+      responses:
+        "200":
+          description: Courses, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Course" } }
+
+  /courses/{course}:
+    get:
+      tags: [Courses]
+      summary: One published course
+      security: []
+      parameters: [{ $ref: "#/components/parameters/CourseId" }]
+      responses:
+        "200":
+          description: The course.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Course" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /courses/{course}/materials:
+    get:
+      tags: [Courses]
+      summary: Materials of a course you paid for
+      parameters: [{ $ref: "#/components/parameters/CourseId" }]
+      responses:
+        "200":
+          description: Materials in order.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Material" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/NotEnrolled" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /courses/{course}/tryouts:
+    get:
+      tags: [Courses]
+      summary: Tryouts of a course you paid for
+      parameters: [{ $ref: "#/components/parameters/CourseId" }]
+      responses:
+        "200":
+          description: Tryouts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Tryout" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/NotEnrolled" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /courses/{course}/progress:
+    get:
+      tags: [Learning]
+      summary: Your progress in a course you paid for
+      parameters: [{ $ref: "#/components/parameters/CourseId" }]
+      responses:
+        "200":
+          description: Progress.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Progress" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/NotEnrolled" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /courses/{course}/materials/{material}/complete:
+    parameters:
+      - { $ref: "#/components/parameters/CourseId" }
+      - { name: material, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [Learning]
+      summary: Mark a material as done (doing it twice is fine)
+      responses:
+        "200": { $ref: "#/components/responses/ProgressEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/NotEnrolled" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    delete:
+      tags: [Learning]
+      summary: Mark a material as not done
+      responses:
+        "200": { $ref: "#/components/responses/ProgressEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/NotEnrolled" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /me/courses:
+    get:
+      tags: [Learning]
+      summary: Courses you own, with progress
+      description: "`progress` is null for a course whose content could not be loaded."
+      responses:
+        "200":
+          description: Owned courses.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        course:
+                          type: object
+                          properties:
+                            id: { type: integer }
+                            title: { type: string }
+                            description: { type: [string, "null"] }
+                            thumbnail_url: { type: [string, "null"] }
+                        progress:
+                          oneOf: [{ $ref: "#/components/schemas/Progress" }, { type: "null" }]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /courses/{course}/certificate:
+    post:
+      tags: [Learning]
+      summary: Claim the certificate of a finished course
+      description: |
+        Issued once every material is done and every tryout with questions is passed. Claiming
+        again returns the same certificate (200).
+      parameters: [{ $ref: "#/components/parameters/CourseId" }]
+      responses:
+        "200": { $ref: "#/components/responses/CertificateEnvelope" }
+        "201": { $ref: "#/components/responses/CertificateEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/NotEnrolled" }
+        "422":
+          description: The course is not finished yet; `progress` shows what is left.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  progress: { $ref: "#/components/schemas/Progress" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /certificates:
+    get:
+      tags: [Learning]
+      summary: Your certificates
+      responses:
+        "200":
+          description: Certificates, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Certificate" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /certificates/{code}:
+    get:
+      tags: [Learning]
+      summary: Verify a certificate (public)
+      description: "`valid` turns false when the course was refunded."
+      security: []
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string, example: CERT-7KQ2-M9XD } }
+      responses:
+        "200": { $ref: "#/components/responses/CertificateEnvelope" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /tryouts/{tryout}/start:
+    post:
+      tags: [Tryouts]
+      summary: Start a tryout, or resume the running attempt
+      parameters: [{ $ref: "#/components/parameters/TryoutId" }]
+      responses:
+        "200": { $ref: "#/components/responses/AttemptEnvelope" }
+        "201": { $ref: "#/components/responses/AttemptEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/NotEnrolled" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The tryout has no questions, or all attempts (`max_attempts`) are used.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /attempts/{attempt}:
+    get:
+      tags: [Tryouts]
+      summary: An attempt of yours (answer key only after submitting)
+      parameters: [{ $ref: "#/components/parameters/AttemptId" }]
+      responses:
+        "200": { $ref: "#/components/responses/AttemptEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /attempts/{attempt}/answers:
+    put:
+      tags: [Tryouts]
+      summary: Save one answer (can be changed until the time is up)
+      parameters: [{ $ref: "#/components/parameters/AttemptId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question_id, chosen_option]
+              properties:
+                question_id: { type: integer }
+                chosen_option: { type: string, pattern: "^[A-Ea-e]$", example: B }
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      attempt_id: { type: integer }
+                      question_id: { type: integer }
+                      chosen_option: { type: string }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The attempt was submitted or its time is up.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /attempts/{attempt}/submit:
+    post:
+      tags: [Tryouts]
+      summary: Submit and get the score with the answer key
+      description: Submitting twice returns the same result.
+      parameters: [{ $ref: "#/components/parameters/AttemptId" }]
+      responses:
+        "200": { $ref: "#/components/responses/AttemptEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /tryouts/{tryout}/leaderboard:
+    get:
+      tags: [Tryouts]
+      summary: Best score per student (names only, no emails)
+      parameters: [{ $ref: "#/components/parameters/TryoutId" }]
+      responses:
+        "200":
+          description: Ranked students.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        rank: { type: integer }
+                        name: { type: string }
+                        is_me: { type: boolean }
+                        score: { type: integer }
+                        correct_count: { type: integer }
+                        submitted_at: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/NotEnrolled" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /promos/validate:
+    post:
+      tags: [Orders]
+      summary: Price of a course with a promo code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [course_id, promo_code]
+              properties:
+                course_id: { type: integer, example: 2 }
+                promo_code: { type: string, maxLength: 50, example: WELCOME10 }
+      responses:
+        "200":
+          description: The price.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      original: { type: integer, example: 250000 }
+                      discount: { type: integer, example: 25000 }
+                      total: { type: integer, example: 225000 }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /orders:
+    get:
+      tags: [Orders]
+      summary: Your orders, newest first
+      responses:
+        "200":
+          description: Orders.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Order" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    post:
+      tags: [Orders]
+      summary: Create an order (and a Midtrans payment when configured)
+      description: |
+        An order waits for payment for 24 hours, then expires. A pending order for the same
+        course is returned again instead of creating a second one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [course_id]
+              properties:
+                course_id: { type: integer, example: 2 }
+                promo_code: { type: [string, "null"], maxLength: 50, example: WELCOME10 }
+      responses:
+        "201":
+          description: The order.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Order" }
+                  payment_configured: { type: boolean, description: False when no Midtrans key is set (local). }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "409":
+          description: You already own the course.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "502":
+          description: Midtrans could not be reached.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /orders/{order_code}:
+    get:
+      tags: [Orders]
+      summary: One of your orders, with its status history
+      parameters: [{ $ref: "#/components/parameters/OrderCode" }]
+      responses:
+        "200":
+          description: The order.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - { $ref: "#/components/schemas/Order" }
+                      - type: object
+                        properties:
+                          history:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                status: { type: string }
+                                source: { type: string, enum: [checkout, midtrans, simulator, student, system, admin] }
+                                at: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /orders/{order_code}/cancel:
+    post:
+      tags: [Orders]
+      summary: Cancel an order that waits for payment
+      parameters: [{ $ref: "#/components/parameters/OrderCode" }]
+      responses:
+        "200":
+          description: The cancelled order.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Order" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The order is no longer waiting for payment.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /payments/midtrans/notification:
+    post:
+      tags: [Payments]
+      summary: Midtrans payment notification (webhook)
+      description: |
+        Called by Midtrans. The SHA-512 `signature_key` (order_id + status_code + gross_amount +
+        server key) and the amount are checked before the order changes, and every notification
+        is kept in the order history. Retries are safe. A payment for an order that already expired
+        or was cancelled is accepted if nothing else paid for the course; otherwise it opens a
+        refund case for an admin.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, status_code, gross_amount, signature_key, transaction_status]
+              properties:
+                order_id: { type: string, example: CH-ABC123XYZ0 }
+                status_code: { type: string, example: "200" }
+                gross_amount: { type: string, example: "150000.00" }
+                signature_key: { type: string }
+                transaction_status: { type: string, example: settlement }
+                fraud_status: { type: string, example: accept }
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+        "400":
+          description: A required field is missing, or the amount does not match the order.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: Invalid signature.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /dev/orders/{order_code}/simulate-paid:
+    post:
+      tags: [Payments]
+      summary: Mark your order as paid (local only, without Midtrans)
+      description: Only exists when APP_ENV is local.
+      parameters: [{ $ref: "#/components/parameters/OrderCode" }]
+      responses:
+        "200":
+          description: The paid order.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Order" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/courses:
+    get:
+      tags: [Admin courses]
+      summary: Courses you manage (admins see all), including drafts
+      responses:
+        "200":
+          description: Courses.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AdminCourse" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Admin courses]
+      summary: Create a course
+      description: An instructor always becomes the course's instructor; an admin may pick one.
+      requestBody: { $ref: "#/components/requestBodies/Course" }
+      responses:
+        "201": { $ref: "#/components/responses/AdminCourseEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /admin/courses/{course}:
+    parameters: [{ $ref: "#/components/parameters/CourseId" }]
+    get:
+      tags: [Admin courses]
+      summary: One course you manage
+      responses:
+        "200": { $ref: "#/components/responses/AdminCourseEnvelope" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Admin courses]
+      summary: Update a course
+      requestBody: { $ref: "#/components/requestBodies/Course" }
+      responses:
+        "200": { $ref: "#/components/responses/AdminCourseEnvelope" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Admin courses]
+      summary: Delete a course nobody bought (otherwise set it to draft)
+      responses:
+        "204": { description: Deleted. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The course has paid orders.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /admin/courses/{course}/materials:
+    parameters: [{ $ref: "#/components/parameters/CourseId" }]
+    get:
+      tags: [Admin courses]
+      summary: Materials of a course you manage
+      responses:
+        "200":
+          description: Materials.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Material" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    post:
+      tags: [Admin courses]
+      summary: Add a material
+      requestBody: { $ref: "#/components/requestBodies/Material" }
+      responses:
+        "201": { $ref: "#/components/responses/MaterialEnvelope" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /admin/courses/{course}/materials/{material}:
+    parameters:
+      - { $ref: "#/components/parameters/CourseId" }
+      - { name: material, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [Admin courses]
+      summary: Replace a material (position is required)
+      requestBody: { $ref: "#/components/requestBodies/Material" }
+      responses:
+        "200": { $ref: "#/components/responses/MaterialEnvelope" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    delete:
+      tags: [Admin courses]
+      summary: Delete a material
+      responses:
+        "204": { description: Deleted. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /admin/courses/{course}/tryouts:
+    parameters: [{ $ref: "#/components/parameters/CourseId" }]
+    get:
+      tags: [Admin courses]
+      summary: Tryouts of a course you manage
+      responses:
+        "200":
+          description: Tryouts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Tryout" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    post:
+      tags: [Admin courses]
+      summary: Add a tryout
+      requestBody: { $ref: "#/components/requestBodies/Tryout" }
+      responses:
+        "201": { $ref: "#/components/responses/TryoutEnvelope" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /admin/courses/{course}/tryouts/{tryout}:
+    parameters:
+      - { $ref: "#/components/parameters/CourseId" }
+      - { $ref: "#/components/parameters/TryoutId" }
+    put:
+      tags: [Admin courses]
+      summary: Update a tryout (omitted settings are kept)
+      requestBody: { $ref: "#/components/requestBodies/Tryout" }
+      responses:
+        "200": { $ref: "#/components/responses/TryoutEnvelope" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    delete:
+      tags: [Admin courses]
+      summary: Delete a tryout nobody has taken
+      responses:
+        "204": { description: Deleted. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/TryoutTaken" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /admin/courses/{course}/tryouts/{tryout}/questions:
+    parameters:
+      - { $ref: "#/components/parameters/CourseId" }
+      - { $ref: "#/components/parameters/TryoutId" }
+    get:
+      tags: [Admin courses]
+      summary: The tryout and its questions with their answer keys
+      responses:
+        "200":
+          description: The tryout and its questions.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      tryout: { $ref: "#/components/schemas/Tryout" }
+                      questions: { type: array, items: { $ref: "#/components/schemas/Question" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    post:
+      tags: [Admin courses]
+      summary: Add a question (not after the tryout was taken)
+      requestBody: { $ref: "#/components/requestBodies/Question" }
+      responses:
+        "201": { $ref: "#/components/responses/QuestionEnvelope" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/TryoutTaken" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /admin/courses/{course}/tryouts/{tryout}/questions/{question}:
+    parameters:
+      - { $ref: "#/components/parameters/CourseId" }
+      - { $ref: "#/components/parameters/TryoutId" }
+      - { name: question, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [Admin courses]
+      summary: Update a question
+      description: |
+        After the tryout was taken only `body` and `explanation` may change (to fix typos);
+        changing the options or the answer key then answers 409.
+      requestBody: { $ref: "#/components/requestBodies/Question" }
+      responses:
+        "200": { $ref: "#/components/responses/QuestionEnvelope" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/TryoutTaken" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    delete:
+      tags: [Admin courses]
+      summary: Delete a question (not after the tryout was taken)
+      responses:
+        "204": { description: Deleted. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/TryoutTaken" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+
+  /admin/promos:
+    get:
+      tags: [Admin]
+      summary: All promo codes
+      responses:
+        "200":
+          description: Promos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Promo" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Admin]
+      summary: Create a promo code
+      requestBody: { $ref: "#/components/requestBodies/Promo" }
+      responses:
+        "201": { $ref: "#/components/responses/PromoEnvelope" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /admin/promos/{promo}:
+    parameters:
+      - { name: promo, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [Admin]
+      summary: Update a promo code
+      requestBody: { $ref: "#/components/requestBodies/Promo" }
+      responses:
+        "200": { $ref: "#/components/responses/PromoEnvelope" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Admin]
+      summary: Delete an unused promo code (otherwise deactivate it)
+      responses:
+        "204": { description: Deleted. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The promo has been used.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /admin/reports/sales:
+    get:
+      tags: [Admin]
+      summary: Revenue, orders per status and best-selling courses
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date }, description: Default 30 days ago. }
+        - { name: to, in: query, schema: { type: string, format: date }, description: Default today. }
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      from: { type: string, format: date }
+                      to: { type: string, format: date }
+                      revenue: { type: integer }
+                      paid_orders: { type: integer }
+                      orders_by_status:
+                        type: object
+                        additionalProperties: { type: integer }
+                        example: { pending: 1, paid: 12, failed: 0, expired: 3, cancelled: 1, refunded: 0 }
+                      top_courses:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            course_id: { type: integer }
+                            title: { type: [string, "null"] }
+                            orders: { type: integer }
+                            revenue: { type: integer }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /admin/refund-cases:
+    get:
+      tags: [Admin]
+      summary: Double payments that need a manual refund
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [open, resolved, all], default: open } }
+      responses:
+        "200":
+          description: Refund cases.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/RefundCase" } }
+                  open_count: { type: integer }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/refund-cases/count:
+    get:
+      tags: [Admin]
+      summary: Number of open refund cases (for the menu badge)
+      responses:
+        "200":
+          description: The count.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      open: { type: integer }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/refund-cases/{id}/resolve:
+    post:
+      tags: [Admin]
+      summary: Mark a case as refunded (the duplicate order becomes refunded)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: [string, "null"], maxLength: 500, example: Ditransfer balik via BCA }
+      responses:
+        "200":
+          description: The resolved case.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/RefundCase" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Already resolved.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: Users (at most 100, newest first)
+      parameters:
+        - { name: role, in: query, schema: { type: string, enum: [student, instructor, admin] } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 }, description: Part of the name or email. }
+      responses:
+        "200":
+          description: Users.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/User" }
+                        - type: object
+                          properties:
+                            email_verified_at: { type: [string, "null"], format: date-time }
+                            created_at: { type: string, format: date-time }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/users/{user}/role:
+    put:
+      tags: [Admin]
+      summary: Change someone's role (not your own)
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [student, instructor, admin] }
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: You tried to change your own role.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Sanctum token from /auth/login or /auth/verify-otp.
+
+  parameters:
+    CourseId: { name: course, in: path, required: true, schema: { type: integer, example: 1 } }
+    TryoutId: { name: tryout, in: path, required: true, schema: { type: integer, example: 1 } }
+    AttemptId: { name: attempt, in: path, required: true, schema: { type: integer } }
+    OrderCode: { name: order_code, in: path, required: true, schema: { type: string, example: CH-ABC123XYZ0 } }
+
+  schemas:
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+    ValidationError:
+      type: object
+      properties:
+        message: { type: string, example: The email field must be a valid email address. }
+        errors:
+          type: object
+          additionalProperties: { type: array, items: { type: string } }
+          example: { email: [The email field must be a valid email address.] }
+
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [student, instructor, admin] }
+
+    Course:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string, example: "Matematika Dasar: Aljabar dan Persamaan Linear" }
+        description: { type: [string, "null"] }
+        price: { type: integer, description: Rupiah., example: 150000 }
+        thumbnail_url: { type: [string, "null"] }
+        status: { type: string, enum: [published] }
+        is_active: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AdminCourse:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        description: { type: [string, "null"] }
+        price: { type: integer }
+        thumbnail_url: { type: [string, "null"] }
+        status: { type: string, enum: [draft, published] }
+        instructor:
+          type: [object, "null"]
+          properties:
+            id: { type: integer }
+            name: { type: string }
+        paid_orders_count: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    Material:
+      type: object
+      properties:
+        id: { type: integer }
+        course_id: { type: integer }
+        title: { type: string }
+        type: { type: string, enum: [pdf, video, article] }
+        url: { type: string, format: uri }
+        position: { type: integer }
+    Tryout:
+      type: object
+      properties:
+        id: { type: integer }
+        course_id: { type: integer }
+        title: { type: string }
+        duration_minutes: { type: integer }
+        question_count: { type: integer }
+        max_attempts: { type: integer, minimum: 0, maximum: 20, description: 0 means no limit. }
+        pass_score: { type: integer, minimum: 0, maximum: 100 }
+    Question:
+      type: object
+      properties:
+        id: { type: integer }
+        tryout_id: { type: integer }
+        body: { type: string }
+        options: { type: array, minItems: 4, maxItems: 5, items: { type: string } }
+        correct_option: { type: string, enum: [A, B, C, D, E] }
+        explanation: { type: [string, "null"] }
+        position: { type: integer }
+
+    Attempt:
+      type: object
+      properties:
+        id: { type: integer }
+        tryout_id: { type: integer }
+        course_id: { type: integer }
+        user_id: { type: integer }
+        title: { type: string }
+        status: { type: string, enum: [in_progress, submitted, expired] }
+        started_at: { type: string, format: date-time }
+        deadline: { type: string, format: date-time }
+        remaining_seconds: { type: integer }
+        submitted_at: { type: [string, "null"], format: date-time }
+        score: { type: [integer, "null"], description: 0-100, set once submitted. }
+        correct_count: { type: [integer, "null"] }
+        total_questions: { type: integer }
+        questions:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              body: { type: string }
+              options: { type: array, items: { type: string } }
+              position: { type: integer }
+              chosen_option: { type: [string, "null"] }
+              correct_option: { type: string, description: Only after submitting. }
+              explanation: { type: [string, "null"], description: Only after submitting. }
+              is_correct: { type: boolean, description: Only after submitting. }
+
+    Progress:
+      type: object
+      properties:
+        materials_total: { type: integer }
+        materials_done: { type: integer }
+        percent: { type: [integer, "null"], description: Null when the course has no materials. }
+        completed_material_ids: { type: array, items: { type: integer } }
+        tryouts:
+          type: array
+          description: Tryouts that have questions.
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              title: { type: string }
+              pass_score: { type: integer }
+              max_attempts: { type: integer }
+              attempts_used: { type: integer }
+              attempts_left: { type: [integer, "null"], description: Null when there is no limit. }
+              best_score: { type: [integer, "null"] }
+              passed: { type: boolean }
+              active: { type: boolean, description: An attempt is running and can be resumed. }
+        tryouts_passed: { type: integer }
+        certificate_eligible: { type: boolean }
+        certificate: { type: [string, "null"], description: The certificate code once claimed. }
+      example:
+        materials_total: 3
+        materials_done: 2
+        percent: 66
+        completed_material_ids: [1, 2]
+        tryouts:
+          - { id: 1, title: Tryout Aljabar 1, pass_score: 70, max_attempts: 3, attempts_used: 1, attempts_left: 2, best_score: 60, passed: false, active: false }
+        tryouts_passed: 0
+        certificate_eligible: false
+        certificate: null
+
+    Certificate:
+      type: object
+      properties:
+        code: { type: string, example: CERT-7KQ2-M9XD }
+        student_name: { type: string }
+        course_title: { type: string }
+        course_id: { type: integer }
+        score: { type: [integer, "null"], description: Average best score of the tryouts. }
+        issued_at: { type: string, format: date-time }
+        valid: { type: boolean }
+
+    Order:
+      type: object
+      properties:
+        order_code: { type: string, example: CH-ABC123XYZ0 }
+        course:
+          type: object
+          properties:
+            id: { type: integer }
+            title: { type: string }
+        original_amount: { type: integer }
+        discount_amount: { type: integer }
+        gross_amount: { type: integer }
+        status: { type: string, enum: [pending, paid, failed, expired, cancelled, refunded] }
+        snap_token: { type: [string, "null"] }
+        redirect_url: { type: [string, "null"] }
+        paid_at: { type: [string, "null"], format: date-time }
+        expires_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+
+    Promo:
+      type: object
+      properties:
+        id: { type: integer }
+        code: { type: string, example: WELCOME10 }
+        type: { type: string, enum: [percent, fixed] }
+        value: { type: integer }
+        max_uses: { type: [integer, "null"] }
+        used_count: { type: integer }
+        expires_at: { type: [string, "null"], format: date-time }
+        is_active: { type: boolean }
+
+    RefundCase:
+      type: object
+      properties:
+        id: { type: integer }
+        status: { type: string, enum: [open, resolved] }
+        amount: { type: integer }
+        order_code: { type: string, description: The duplicate order to refund. }
+        paid_at: { type: [string, "null"], format: date-time }
+        duplicate_of_order_code: { type: [string, "null"], description: The order that gave access. }
+        student:
+          type: object
+          properties:
+            id: { type: integer }
+            name: { type: string }
+            email: { type: string }
+        course:
+          type: object
+          properties:
+            id: { type: integer }
+            title: { type: string }
+        resolved_by: { type: [string, "null"] }
+        resolved_at: { type: [string, "null"], format: date-time }
+        note: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+
+  requestBodies:
+    Course:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [title, price, status]
+            properties:
+              title: { type: string, maxLength: 200 }
+              description: { type: [string, "null"], maxLength: 5000 }
+              price: { type: integer, minimum: 0, maximum: 100000000 }
+              thumbnail_url: { type: [string, "null"], format: uri }
+              status: { type: string, enum: [draft, published] }
+              instructor_id: { type: [integer, "null"], description: Admin only; must be an instructor. }
+    Material:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [title, type, url]
+            properties:
+              title: { type: string, maxLength: 200 }
+              type: { type: string, enum: [pdf, video, article] }
+              url: { type: string, format: uri, maxLength: 2000 }
+              position: { type: integer, minimum: 0, maximum: 10000, description: Required on update. }
+    Tryout:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [title, duration_minutes]
+            properties:
+              title: { type: string, maxLength: 200 }
+              duration_minutes: { type: integer, minimum: 1, maximum: 300 }
+              max_attempts: { type: integer, minimum: 0, maximum: 20, default: 0, description: 0 means no limit. }
+              pass_score: { type: integer, minimum: 0, maximum: 100, default: 70 }
+    Question:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [body, options, correct_option]
+            properties:
+              body: { type: string, maxLength: 5000 }
+              options: { type: array, minItems: 4, maxItems: 5, items: { type: string, maxLength: 1000 } }
+              correct_option: { type: string, pattern: "^[A-Ea-e]$" }
+              explanation: { type: [string, "null"], maxLength: 5000 }
+              position: { type: integer, minimum: 0, maximum: 10000, description: Required on update. }
+    Promo:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, type, value]
+            properties:
+              code: { type: string, pattern: "^[A-Z0-9_-]{3,30}$" }
+              type: { type: string, enum: [percent, fixed] }
+              value: { type: integer, minimum: 1, description: At most 100 for percent. }
+              max_uses: { type: [integer, "null"], minimum: 1 }
+              expires_at: { type: [string, "null"], format: date-time }
+              is_active: { type: boolean }
+
+  responses:
+    Message:
+      description: Done.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Error:
+      description: Error.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Token:
+      description: A token and the user.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              token: { type: string, example: "2|CfuC71EXjz9gieT9spREqrEL5j5G19XL0NsQ3Eg1" }
+              user: { $ref: "#/components/schemas/User" }
+    UserEnvelope:
+      description: The user.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              user: { $ref: "#/components/schemas/User" }
+    ProgressEnvelope:
+      description: The new progress.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/Progress" }
+    CertificateEnvelope:
+      description: The certificate.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/Certificate" }
+    AttemptEnvelope:
+      description: The attempt.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/Attempt" }
+    AdminCourseEnvelope:
+      description: The course.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/AdminCourse" }
+    MaterialEnvelope:
+      description: The material.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/Material" }
+    TryoutEnvelope:
+      description: The tryout.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/Tryout" }
+    QuestionEnvelope:
+      description: The question.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/Question" }
+    PromoEnvelope:
+      description: The promo.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/Promo" }
+    ValidationError:
+      description: Invalid fields.
+      content: { application/json: { schema: { $ref: "#/components/schemas/ValidationError" } } }
+    Unauthenticated:
+      description: Missing or invalid token.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" }, example: { message: Unauthenticated. } } }
+    Forbidden:
+      description: Your role may not do this, or it is not your course.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotEnrolled:
+      description: You have not paid for this course.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" }, example: { message: Enroll in this course to access its content. } } }
+    NotFound:
+      description: Not found.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    TryoutTaken:
+      description: Students already took this tryout, so its questions are locked.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    ContentUnavailable:
+      description: The content service is unavailable; try again later.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" }, example: { message: Course content is temporarily unavailable. Please try again later. } } }
+    TooManyRequests:
+      description: Too many requests; see the Retry-After header.
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
