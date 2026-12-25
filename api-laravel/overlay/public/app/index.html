@@ -49,6 +49,15 @@
     /* Answer sheet bubble: shading in an option is the one animated moment. */
     .bubble { transition: background-color .15s ease, color .15s ease, border-color .15s ease; }
     dialog::backdrop { background: rgba(20,36,32,.45); }
+    /* Printing a certificate: only the certificate, on a landscape A4 page. */
+    @media print {
+      @page { size: A4 landscape; margin: 10mm; }
+      #header, footer, #toast, [data-no-print] { display: none !important; }
+      body, main { background: #fff !important; }
+      main { padding: 0 !important; max-width: none !important; }
+      .certificate { box-shadow: none !important; border: 0 !important; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
     }
@@ -76,6 +85,8 @@
   <script src="js/courses.js"></script>
   <script src="js/checkout.js"></script>
   <script src="js/orders.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/account.js"></script>
   <script src="js/learn.js"></script>
   <script src="js/tryout.js"></script>
   <script src="js/auth.js"></script>

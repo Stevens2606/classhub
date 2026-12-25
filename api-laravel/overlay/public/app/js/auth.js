@@ -43,6 +43,7 @@ function viewLogin() {
     `<form id="login-form" class="space-y-5" novalidate>
       ${field('email', 'Email', 'email', 'autocomplete="email" inputmode="email"')}
       ${field('password', 'Kata sandi', 'password', 'autocomplete="current-password"')}
+      <p class="-mt-2 text-right text-sm"><a href="#/forgot-password" class="${LINK}">Lupa kata sandi?</a></p>
       <div id="form-error"></div>
       <button class="${BTN_PRIMARY} w-full !py-3" type="submit">Masuk</button>
     </form>`,

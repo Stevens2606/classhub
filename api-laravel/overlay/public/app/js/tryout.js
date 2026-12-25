@@ -24,9 +24,12 @@ async function viewTryoutIntro(courseId, tryoutId) {
   setView(`${back}<div class="mx-auto mt-6 max-w-2xl ${CARD} space-y-5 p-8" aria-busy="true">${bone('h-8 w-2/3')}${bone('h-16 w-full')}${bone('h-24 w-full')}${bone('h-12 w-40')}</div>`, { title: 'Tryout' });
 
   let tryout;
+  let standing = null; // attempts used and best score; the page still works without it
   try {
-    const { data } = await api(`/courses/${courseId}/tryouts`);
-    tryout = data.find((t) => String(t.id) === String(tryoutId));
+    const [list, progress] = await Promise.allSettled([api(`/courses/${courseId}/tryouts`), api(`/courses/${courseId}/progress`)]);
+    if (list.status === 'rejected') throw list.reason;
+    tryout = list.value.data.find((t) => String(t.id) === String(tryoutId));
+    if (progress.status === 'fulfilled') standing = progress.value.data.tryouts.find((t) => String(t.id) === String(tryoutId)) || null;
   } catch (e) {
     if (e.status === 403) return renderNotEnrolled(courseId, back);
     setView(`${back}<div class="mx-auto mt-6 max-w-2xl">${errorState(e)}</div>`);
@@ -44,14 +47,28 @@ async function viewTryoutIntro(courseId, tryoutId) {
       <p class="text-sm text-muted">${label}</p>
     </div>`;
 
+  const max = Number(tryout.max_attempts) || 0;
+  const left = standing ? standing.attempts_left : null;
+  const running = Boolean(standing && standing.active);
+  const usedUp = left === 0 && !running; // a running attempt can always be resumed
+  const attemptsText = max === 0 ? 'Tanpa batas'
+    : standing ? `${standing.attempts_used} dari ${max}` : `Maks. ${max}`;
+  const best = standing && standing.best_score !== null
+    ? `<p class="mt-6 rounded-card bg-paper px-4 py-3 text-[15px]">Nilai terbaikmu <span class="font-bold tabular">${esc(standing.best_score)}</span>.
+         ${standing.passed ? '<span class="font-semibold text-brand-700">Sudah lulus.</span>' : `Butuh ${esc(standing.pass_score)} untuk lulus.`}</p>`
+    : '';
+
   setView(`
     ${back}
     <section class="mx-auto mt-6 max-w-2xl ${CARD} p-6 sm:p-10" aria-labelledby="tryout-title">
       <h1 id="tryout-title" class="text-3xl font-extrabold leading-tight tracking-tight">${esc(tryout.title)}</h1>
-      <div class="mt-8 grid grid-cols-2 gap-3">
+      <div class="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
         ${fact(ICON.clock(22), tryout.duration_minutes, 'menit')}
         ${fact(ICON.list(22), tryout.question_count, 'soal pilihan ganda')}
+        ${fact(ICON.award(22), tryout.pass_score ?? 70, 'nilai lulus')}
+        ${fact(ICON.check(22), attemptsText, max === 0 ? 'percobaan' : 'percobaan dipakai')}
       </div>
+      ${best}
       <h2 class="mt-10 font-bold">Sebelum mulai</h2>
       <ul class="mt-3 space-y-2.5 text-[15px] leading-relaxed text-muted">
         <li class="flex gap-3"><span class="mt-0.5 text-brand-600">${ICON.clock(18)}</span>Waktu terus berjalan sejak kamu menekan Mulai, termasuk saat halaman ditutup.</li>
@@ -59,16 +76,19 @@ async function viewTryoutIntro(courseId, tryoutId) {
         <li class="flex gap-3"><span class="mt-0.5 text-brand-600">${ICON.alert(18)}</span>Saat waktu habis, jawabanmu dikumpulkan otomatis. Soal kosong dihitung salah.</li>
         <li class="flex gap-3"><span class="mt-0.5 text-brand-600">${ICON.book(18)}</span>Kunci jawaban dan pembahasan muncul setelah kamu mengumpulkan.</li>
       </ul>
-      <div id="start-error" class="mt-6"></div>
+      <div id="start-error" class="mt-6">${usedUp ? notice(standing.passed
+        ? `Kamu sudah memakai semua ${max} kesempatan untuk tryout ini. Nilai terbaikmu tetap tercatat di peringkat.`
+        : `Kamu sudah memakai semua ${max} kesempatan dan belum mencapai nilai lulus. Hubungi pengajar bila butuh kesempatan tambahan.`) : ''}</div>
       <div class="mt-2 flex flex-wrap items-center gap-3">
-        <button type="button" id="start-btn" class="${BTN_PRIMARY} !px-8 !py-3 text-base">Mulai tryout</button>
+        <button type="button" id="start-btn" class="${BTN_PRIMARY} !px-8 !py-3 text-base" ${usedUp ? 'disabled' : ''}>${usedUp ? 'Kesempatan habis' : running ? 'Lanjutkan pengerjaan' : 'Mulai tryout'}</button>
         <a href="#/tryouts/${esc(tryout.id)}/leaderboard?course=${courseId}" class="${BTN_QUIET}">${ICON.trophy(18)}Lihat peringkat</a>
       </div>
     </section>`, { title: tryout.title });
   focusHeading();
 
   $('#start-btn').addEventListener('click', async (event) => {
-    const done = busy(event.currentTarget, 'Menyiapkan soal...');
+    const button = event.currentTarget;
+    const done = busy(button, 'Menyiapkan soal...');
     try {
       const { data } = await api(`/tryouts/${encodeURIComponent(tryout.id)}/start`, { method: 'POST' });
       freshAttempt = data;
@@ -79,6 +99,7 @@ async function viewTryoutIntro(courseId, tryoutId) {
     } catch (e) {
       done();
       $('#start-error').innerHTML = notice(e.message, 'danger');
+      if (e.status === 409) button.disabled = true;
     }
   });
 }

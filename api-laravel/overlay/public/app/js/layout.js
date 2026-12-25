@@ -12,7 +12,7 @@ const LOGO = `
 
 function navLinks() {
   const links = [['#/courses', 'Kursus']];
-  if (session.token) links.push(['#/orders', 'Pesanan saya']);
+  if (session.token) links.push(['#/dashboard', 'Belajar saya'], ['#/orders', 'Pesanan saya']);
   if (session.token && isStaff()) links.push(['#/admin/courses', isAdmin() ? 'Panel admin' : 'Panel pengajar']);
   return links;
 }
@@ -20,7 +20,8 @@ function navLinks() {
 function isCurrent(href) {
   const hash = location.hash || '#/courses';
   if (href.startsWith('#/admin')) return hash.startsWith('#/admin');
-  return hash === href || (href === '#/courses' && /^#\/(courses|checkout)/.test(hash));
+  if (href === '#/dashboard') return /^#\/(dashboard|learn|attempts|certificates)/.test(hash) || /^#\/courses\/\d+\/tryouts/.test(hash);
+  return hash === href || (href === '#/courses' && /^#\/(courses\/?\d*$|courses$|checkout)/.test(hash));
 }
 
 function renderHeader() {
@@ -63,7 +64,9 @@ function accountMenu() {
            class="absolute right-0 mt-2 hidden w-56 rounded-card border border-line bg-white p-1.5 shadow-card">
         <p class="truncate px-3 pb-2 pt-1.5 text-xs text-muted">${esc(session.user ? session.user.email : '')}</p>
         ${isStaff() ? `<a role="menuitem" href="#/admin/courses" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-ink hover:bg-paper">${ICON.panel(18)}${isAdmin() ? 'Panel admin' : 'Panel pengajar'}</a>` : ''}
+        <a role="menuitem" href="#/dashboard" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-ink hover:bg-paper">${ICON.book(18)}Belajar saya</a>
         <a role="menuitem" href="#/orders" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-ink hover:bg-paper">${ICON.receipt(18)}Pesanan saya</a>
+        <a role="menuitem" href="#/profile" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-ink hover:bg-paper">${ICON.user(18)}Profil</a>
         <button role="menuitem" type="button" data-logout class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-danger-600 hover:bg-danger-50">${ICON.logout(18)}Keluar</button>
       </div>
     </div>`;
@@ -83,7 +86,8 @@ function mobileMenu() {
            <p class="truncate text-xs text-muted">${esc(session.user ? session.user.email : '')}</p>
          </div>
          <button type="button" data-logout class="${BTN_SECONDARY} !px-3 !py-2 text-danger-600">Keluar</button>
-       </div>`
+       </div>
+       <a href="#/profile" class="mt-2 block rounded-card px-3 py-3 text-[15px] font-semibold text-ink hover:bg-paper">Profil</a>`
     : `<div class="mt-2 grid grid-cols-2 gap-2 border-t border-line px-3 pt-4">
          <a href="#/login" class="${BTN_SECONDARY}">Masuk</a>
          <a href="#/register" class="${BTN_PRIMARY}">Daftar gratis</a>

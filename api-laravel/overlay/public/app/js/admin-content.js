@@ -141,11 +141,13 @@ async function renderTryoutsTab(course) {
           <p class="mt-0.5 flex flex-wrap gap-x-4 text-sm text-muted">
             <span class="inline-flex items-center gap-1">${ICON.clock(15)}${esc(t.duration_minutes)} menit</span>
             <span class="inline-flex items-center gap-1">${ICON.list(15)}${esc(t.question_count)} soal</span>
+            <span class="inline-flex items-center gap-1">${ICON.award(15)}Lulus ${esc(t.pass_score ?? 70)}</span>
+            <span>${Number(t.max_attempts) > 0 ? `Maks. ${esc(t.max_attempts)}x percobaan` : 'Tanpa batas percobaan'}</span>
           </p>
         </div>
         <div class="flex gap-1">
           <a href="#/admin/courses/${esc(course.id)}/tryouts/${esc(t.id)}" class="${BTN_SECONDARY} !px-3.5 !py-2">${ICON.edit(16)}Kelola soal</a>
-          <button type="button" data-edit-tryout="${esc(t.id)}" class="${BTN_QUIET} !px-3" aria-label="Ubah judul dan durasi ${esc(t.title)}">${ICON.edit(18)}<span class="hidden sm:inline">Ubah</span></button>
+          <button type="button" data-edit-tryout="${esc(t.id)}" class="${BTN_QUIET} !px-3" aria-label="Ubah pengaturan ${esc(t.title)}">${ICON.edit(18)}<span class="hidden sm:inline">Ubah</span></button>
           <button type="button" data-delete-tryout="${esc(t.id)}" class="${BTN_QUIET} !px-3 !text-danger-600 hover:!bg-danger-50" aria-label="Hapus ${esc(t.title)}">${ICON.trash(18)}</button>
         </div>
       </li>`)
@@ -182,13 +184,17 @@ async function renderTryoutsTab(course) {
 }
 
 function tryoutForm(tryout) {
-  const t = tryout || { title: '', duration_minutes: 30 };
+  const t = tryout || { title: '', duration_minutes: 30, max_attempts: 0, pass_score: 70 };
   return `
     <form id="tryout-form" class="${CARD} space-y-4 p-5" novalidate>
       <h2 class="font-bold">${tryout ? 'Ubah tryout' : 'Buat tryout'}</h2>
       <div data-form-error class="empty:hidden"></div>
       <div>${fieldLabelHtml('tryout-title', 'Judul')}<input id="tryout-title" name="title" required maxlength="200" class="${INPUT}" value="${esc(t.title)}"></div>
       <div>${fieldLabelHtml('tryout-duration', 'Durasi (menit)', 'Antara 1 dan 300 menit.')}<input id="tryout-duration" name="duration_minutes" type="number" min="1" max="300" required class="${INPUT} tabular" value="${esc(t.duration_minutes)}"></div>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div class="min-w-0">${fieldLabelHtml('tryout-attempts', 'Batas percobaan per siswa', 'Isi 0 untuk tanpa batas (maks. 20).')}<input id="tryout-attempts" name="max_attempts" type="number" min="0" max="20" required class="${INPUT} tabular" value="${esc(t.max_attempts ?? 0)}"></div>
+        <div class="min-w-0">${fieldLabelHtml('tryout-pass', 'Nilai lulus', 'Nilai terbaik minimal ini (0 sampai 100) untuk sertifikat.')}<input id="tryout-pass" name="pass_score" type="number" min="0" max="100" required class="${INPUT} tabular" value="${esc(t.pass_score ?? 70)}"></div>
+      </div>
       <div class="flex justify-end gap-2 pt-1">
         ${tryout ? `<button type="button" data-cancel class="${BTN_SECONDARY}">Batal</button>` : ''}
         <button type="submit" class="${BTN_PRIMARY}">${tryout ? 'Simpan' : 'Buat tryout'}</button>
@@ -205,7 +211,13 @@ function wireTryoutForm(course, tryout) {
     event.preventDefault();
     clearFormError(form);
     const v = formValues(form);
-    const body = { title: v.title, duration_minutes: v.duration_minutes === null ? null : Number(v.duration_minutes) };
+    const num = (value) => (value === null ? null : Number(value));
+    const body = {
+      title: v.title,
+      duration_minutes: num(v.duration_minutes),
+      max_attempts: num(v.max_attempts),
+      pass_score: num(v.pass_score),
+    };
     const done = busy($('button[type="submit"]', form), 'Menyimpan...');
     try {
       const base = `${coursePath(course)}/tryouts`;

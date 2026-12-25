@@ -52,6 +52,10 @@ const ICON = {
   back: (s) => svg('<path d="M15 18l-6-6 6-6"/>', s),
   next: (s) => svg('<path d="M9 6l6 6-6 6"/>', s),
   check: (s) => svg('<path d="M5 12.5l4.5 4.5L19 7"/>', s),
+  award: (s) => svg('<circle cx="12" cy="9" r="5.5"/><path d="M8.5 13.5L7 21l5-2.5 5 2.5-1.5-7.5"/>', s),
+  user: (s) => svg('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>', s),
+  print: (s) => svg('<path d="M7 9V3.5h10V9M7 17.5H4.5v-7A1.5 1.5 0 016 9h12a1.5 1.5 0 011.5 1.5v7H17"/><path d="M7 14h10v6.5H7z"/>', s),
+  circle: (s) => svg('<circle cx="12" cy="12" r="8"/>', s),
   cross: (s) => svg('<path d="M7 7l10 10M17 7L7 17"/>', s),
   clock: (s) => svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s),
   list: (s) => svg('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>', s),
@@ -118,6 +122,11 @@ const MESSAGES_ID = {
   'Please verify your email with the OTP code first.': 'Verifikasi email kamu dengan kode OTP terlebih dahulu.',
   'The code is invalid or has expired.': 'Kode salah atau sudah kedaluwarsa. Minta kode baru bila perlu.',
   'You are already enrolled in this course.': 'Kamu sudah memiliki kursus ini.',
+  'no attempts left for this tryout': 'Kesempatan mengerjakan tryout ini sudah habis.',
+  'Finish every material and pass every tryout of this course first.': 'Selesaikan semua materi dan lulus semua tryout di kursus ini dulu.',
+  'Certificate not found.': 'Sertifikat dengan kode ini tidak ditemukan.',
+  'The current password is incorrect.': 'Kata sandi saat ini salah.',
+  'This reset link is invalid or has expired.': 'Tautan ini tidak valid, sudah dipakai, atau sudah kedaluwarsa. Minta tautan baru.',
   'You already have an order for this course that is waiting for payment.': 'Kamu masih punya pesanan untuk kursus ini yang menunggu pembayaran. Selesaikan atau batalkan dulu pesanan itu.',
   'Only an order that is waiting for payment can be cancelled.': 'Pesanan ini sudah tidak menunggu pembayaran, jadi tidak bisa dibatalkan.',
   'The payment service is unavailable. Please try again.': 'Layanan pembayaran sedang tidak tersedia. Coba lagi sebentar lagi.',
@@ -149,7 +158,8 @@ const FIELD_ID = {
   instructor_id: 'Pengajar', type: 'Jenis', url: 'Tautan', duration_minutes: 'Durasi', body: 'Pertanyaan',
   options: 'Pilihan jawaban', correct_option: 'Kunci jawaban', explanation: 'Pembahasan', code: 'Kode promo',
   value: 'Nilai potongan', max_uses: 'Batas pemakaian', expires_at: 'Tanggal berakhir', from: 'Tanggal mulai',
-  to: 'Tanggal akhir', role: 'Peran',
+  to: 'Tanggal akhir', role: 'Peran', current_password: 'Kata sandi saat ini',
+  password_confirmation: 'Ulangi kata sandi', max_attempts: 'Batas percobaan', pass_score: 'Nilai lulus',
 };
 const fieldLabel = (field) => FIELD_ID[field] || FIELD_ID[String(field).split('.')[0]] || 'Isian';
 
@@ -167,6 +177,9 @@ function translateValidation(field, message) {
   if (/at least (\d+)/i.test(message)) return `${label} minimal ${message.match(/at least (\d+)/i)[1]} karakter.`;
   if (/required/i.test(message)) return `${label} wajib diisi.`;
   if (/after or equal/i.test(message)) return `${label} tidak boleh sebelum tanggal mulai.`;
+  if (/confirmation does not match/i.test(message)) return 'Kedua kata sandi baru belum sama.';
+  if (/must be different/i.test(message)) return 'Kata sandi baru harus berbeda dari yang sekarang.';
+  if (/must be an integer/i.test(message)) return `${label} harus berupa angka bulat.`;
   return `${label} belum benar.`;
 }
 
