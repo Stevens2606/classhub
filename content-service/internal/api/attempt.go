@@ -21,7 +21,21 @@ var (
 	ErrQuestionsLocked = errors.New("tryout already has attempts; its questions can no longer be changed")
 	// ErrAnswerKeyLocked is returned when an edit of a taken tryout touches more than the text.
 	ErrAnswerKeyLocked = errors.New("tryout already has attempts; only the question text and explanation can be changed")
+	// ErrAttemptLimit is returned when a student has used every attempt the instructor allowed.
+	ErrAttemptLimit = errors.New("no attempts left for this tryout")
 )
+
+// MaxAttemptsLimit is the highest per-student attempt limit an instructor can set.
+const MaxAttemptsLimit = 20
+
+// DefaultPassScore is used when a tryout is created or updated without a pass_score.
+const DefaultPassScore = 70
+
+// AttemptLimitReached says whether a student who has started used attempts may not start
+// another one. maxAttempts 0 means no limit. A running attempt can always be resumed.
+func AttemptLimitReached(maxAttempts, used int) bool {
+	return maxAttempts > 0 && used >= maxAttempts
+}
 
 const (
 	minOptions = 4

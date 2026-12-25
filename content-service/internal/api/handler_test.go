@@ -221,6 +221,7 @@ func (f *fakeStore) UpdateTryout(_ context.Context, t *Tryout) error {
 	for i := range f.tryouts {
 		if f.tryouts[i].ID == t.ID && f.tryouts[i].CourseID == t.CourseID {
 			f.tryouts[i].Title, f.tryouts[i].DurationMinutes = t.Title, t.DurationMinutes
+			f.tryouts[i].MaxAttempts, f.tryouts[i].PassScore = t.MaxAttempts, t.PassScore
 			t.QuestionCount = f.tryouts[i].QuestionCount
 			return nil
 		}
@@ -340,9 +341,41 @@ func (f *fakeStore) StartAttempt(ctx context.Context, tryoutID, userID int64, no
 		}
 		f.close(a, FinishTime(*a, t.DurationMinutes, now))
 	}
+	used := 0
+	for _, a := range f.attempts {
+		if a.TryoutID == tryoutID && a.UserID == userID {
+			used++
+		}
+	}
+	if AttemptLimitReached(t.MaxAttempts, used) {
+		return 0, false, ErrAttemptLimit
+	}
 	a := &Attempt{ID: int64(len(f.attempts) + 1), TryoutID: tryoutID, UserID: userID, StartedAt: now}
 	f.attempts = append(f.attempts, a)
 	return a.ID, false, nil
+}
+
+func (f *fakeStore) CourseResults(_ context.Context, courseID, userID int64) ([]TryoutResult, error) {
+	var out []TryoutResult
+	for _, t := range f.tryouts {
+		if t.CourseID != courseID {
+			continue
+		}
+		r := TryoutResult{TryoutID: t.ID}
+		for _, a := range f.attempts {
+			if a.TryoutID != t.ID || a.UserID != userID {
+				continue
+			}
+			r.AttemptsUsed++
+			r.Active = r.Active || a.SubmittedAt == nil
+			if a.Score != nil && (r.BestScore == nil || *a.Score > *r.BestScore) {
+				score := *a.Score
+				r.BestScore = &score
+			}
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }
 
 func (f *fakeStore) GetAttempt(_ context.Context, id int64) (AttemptDetail, error) {

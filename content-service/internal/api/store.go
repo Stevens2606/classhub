@@ -25,6 +25,8 @@ type Store interface {
 	CreateQuestion(ctx context.Context, q *Question) error
 	// StartAttempt returns the user's active attempt if there is one that is still running
 	// (resumed is true), otherwise closes an expired one and creates a new attempt.
+	// It returns ErrAttemptLimit when the tryout's max_attempts are used up; an expired
+	// attempt closed on the way stays closed (graded) even then.
 	StartAttempt(ctx context.Context, tryoutID, userID int64, now time.Time) (attemptID int64, resumed bool, err error)
 	GetAttempt(ctx context.Context, id int64) (AttemptDetail, error)
 	// SaveAnswer stores or replaces an answer. option is an upper case letter.
@@ -33,12 +35,16 @@ type Store interface {
 	SubmitAttempt(ctx context.Context, attemptID int64, now time.Time) error
 	// Leaderboard returns the best submitted score per user, highest first.
 	Leaderboard(ctx context.Context, tryoutID int64, limit int) ([]LeaderboardEntry, error)
+	// CourseResults returns, for every tryout of the course in id order, how many attempts
+	// the user started and their best submitted score.
+	CourseResults(ctx context.Context, courseID, userID int64) ([]TryoutResult, error)
 
 	// Content management. Each method returns ErrNotFound when the row does not exist or
 	// belongs to another course (materials, tryouts) or tryout (questions).
 	UpdateMaterial(ctx context.Context, m *Material) error
 	DeleteMaterial(ctx context.Context, id, courseID int64) error
-	// UpdateTryout changes title and duration, and fills t.QuestionCount from the database.
+	// UpdateTryout changes title, duration, max attempts and pass score, and fills
+	// t.QuestionCount from the database.
 	UpdateTryout(ctx context.Context, t *Tryout) error
 	// DeleteTryout returns ErrTryoutHasAttempts when a student has already started it.
 	DeleteTryout(ctx context.Context, id, courseID int64) error

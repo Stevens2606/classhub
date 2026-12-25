@@ -78,6 +78,9 @@ CREATE TABLE IF NOT EXISTS tryouts (
 	created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_tryouts_course ON tryouts (course_id);
+-- 0 = no limit. Tryouts created before these settings existed keep no limit and pass at 70.
+ALTER TABLE tryouts ADD COLUMN IF NOT EXISTS max_attempts INT NOT NULL DEFAULT 0 CHECK (max_attempts BETWEEN 0 AND 20);
+ALTER TABLE tryouts ADD COLUMN IF NOT EXISTS pass_score INT NOT NULL DEFAULT 70 CHECK (pass_score BETWEEN 0 AND 100);
 
 CREATE TABLE IF NOT EXISTS questions (
 	id             BIGSERIAL PRIMARY KEY,
@@ -113,7 +116,15 @@ CREATE TABLE IF NOT EXISTS attempt_answers (
 	PRIMARY KEY (attempt_id, question_id)
 );
 `
-	_, err := s.db.ExecContext(ctx, ddl)
+	if _, err := s.db.ExecContext(ctx, ddl); err != nil {
+		return err
+	}
+	// Tryouts seeded by older versions claimed a question_count without having the questions.
+	// The count now always follows the real questions, so correct any stale value once.
+	_, err := s.db.ExecContext(ctx, `
+UPDATE tryouts t SET question_count = q.n
+FROM (SELECT t2.id, count(q2.id) AS n FROM tryouts t2 LEFT JOIN questions q2 ON q2.tryout_id = t2.id GROUP BY t2.id) q
+WHERE q.id = t.id AND t.question_count <> q.n`)
 	return err
 }
 
@@ -144,8 +155,8 @@ func (s *Store) seedMaterialsAndTryouts(ctx context.Context) error {
 		}
 	}
 	tryouts := []api.Tryout{
-		{CourseID: 1, Title: "Algebra tryout 1", DurationMinutes: 60, QuestionCount: 30},
-		{CourseID: 2, Title: "Mechanics tryout 1", DurationMinutes: 90, QuestionCount: 40},
+		{CourseID: 1, Title: "Algebra tryout 1", DurationMinutes: 60, QuestionCount: 30, PassScore: 70},
+		{CourseID: 2, Title: "Mechanics tryout 1", DurationMinutes: 90, QuestionCount: 40, PassScore: 70},
 	}
 	for i := range tryouts {
 		if err := s.CreateTryout(ctx, &tryouts[i]); err != nil {
@@ -181,7 +192,8 @@ func (s *Store) CreateMaterial(ctx context.Context, m *api.Material) error {
 
 func (s *Store) ListTryouts(ctx context.Context, courseID int64) ([]api.Tryout, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, course_id, title, duration_minutes, question_count FROM tryouts WHERE course_id = $1 ORDER BY id`, courseID)
+		`SELECT id, course_id, title, duration_minutes, question_count, max_attempts, pass_score
+		 FROM tryouts WHERE course_id = $1 ORDER BY id`, courseID)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +201,7 @@ func (s *Store) ListTryouts(ctx context.Context, courseID int64) ([]api.Tryout, 
 	var out []api.Tryout
 	for rows.Next() {
 		var t api.Tryout
-		if err := rows.Scan(&t.ID, &t.CourseID, &t.Title, &t.DurationMinutes, &t.QuestionCount); err != nil {
+		if err := rows.Scan(&t.ID, &t.CourseID, &t.Title, &t.DurationMinutes, &t.QuestionCount, &t.MaxAttempts, &t.PassScore); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -199,6 +211,7 @@ func (s *Store) ListTryouts(ctx context.Context, courseID int64) ([]api.Tryout, 
 
 func (s *Store) CreateTryout(ctx context.Context, t *api.Tryout) error {
 	return s.db.QueryRowContext(ctx,
-		`INSERT INTO tryouts (course_id, title, duration_minutes, question_count) VALUES ($1, $2, $3, $4) RETURNING id`,
-		t.CourseID, t.Title, t.DurationMinutes, t.QuestionCount).Scan(&t.ID)
+		`INSERT INTO tryouts (course_id, title, duration_minutes, question_count, max_attempts, pass_score)
+		 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+		t.CourseID, t.Title, t.DurationMinutes, t.QuestionCount, t.MaxAttempts, t.PassScore).Scan(&t.ID)
 }

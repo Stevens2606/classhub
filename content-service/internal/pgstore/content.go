@@ -41,8 +41,9 @@ func (s *Store) DeleteMaterial(ctx context.Context, id, courseID int64) error {
 
 func (s *Store) UpdateTryout(ctx context.Context, t *api.Tryout) error {
 	err := s.db.QueryRowContext(ctx,
-		`UPDATE tryouts SET title = $3, duration_minutes = $4 WHERE id = $1 AND course_id = $2 RETURNING question_count`,
-		t.ID, t.CourseID, t.Title, t.DurationMinutes).Scan(&t.QuestionCount)
+		`UPDATE tryouts SET title = $3, duration_minutes = $4, max_attempts = $5, pass_score = $6
+		 WHERE id = $1 AND course_id = $2 RETURNING question_count`,
+		t.ID, t.CourseID, t.Title, t.DurationMinutes, t.MaxAttempts, t.PassScore).Scan(&t.QuestionCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return api.ErrNotFound
 	}

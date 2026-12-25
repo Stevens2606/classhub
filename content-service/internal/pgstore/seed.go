@@ -48,7 +48,7 @@ func (s *Store) seedDemoTryout(ctx context.Context) error {
 	return s.withTx(ctx, func(tx *sql.Tx) error {
 		var tryoutID int64
 		err := tx.QueryRowContext(ctx,
-			`INSERT INTO tryouts (course_id, title, duration_minutes, question_count) VALUES (1, $1, 15, $2) RETURNING id`,
+			`INSERT INTO tryouts (course_id, title, duration_minutes, question_count, pass_score) VALUES (1, $1, 15, $2, 70) RETURNING id`,
 			demoTryoutTitle, len(demoQuestions)).Scan(&tryoutID)
 		if err != nil {
 			return fmt.Errorf("insert demo tryout: %w", err)

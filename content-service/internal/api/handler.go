@@ -4,6 +4,7 @@ package api
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -45,6 +46,7 @@ func newRouter(h *Handler) http.Handler {
 	mux.Handle("DELETE /tryouts/{id}/questions/{qid}", h.auth(http.HandlerFunc(h.deleteQuestion)))
 	mux.Handle("POST /tryouts/{id}/attempts", h.auth(http.HandlerFunc(h.startAttempt)))
 	mux.Handle("GET /tryouts/{id}/leaderboard", h.auth(http.HandlerFunc(h.leaderboard)))
+	mux.Handle("GET /courses/{id}/results", h.auth(http.HandlerFunc(h.courseResults)))
 	mux.Handle("GET /attempts/{id}", h.auth(http.HandlerFunc(h.showAttempt)))
 	mux.Handle("PUT /attempts/{id}/answers", h.auth(http.HandlerFunc(h.saveAnswer)))
 	mux.Handle("POST /attempts/{id}/submit", h.auth(http.HandlerFunc(h.submitAttempt)))
@@ -137,9 +139,27 @@ func (h *Handler) listTryouts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": items})
 }
 
-func (h *Handler) createTryout(w http.ResponseWriter, r *http.Request) {
-	var in Tryout
+// decodeTryout reads a tryout body; a missing pass_score becomes DefaultPassScore, not 0
+// (which would let every attempt pass).
+func decodeTryout(w http.ResponseWriter, r *http.Request) (Tryout, error) {
+	var in struct {
+		Tryout
+		PassScore *int `json:"pass_score"`
+	}
 	if err := decodeJSON(w, r, &in); err != nil {
+		return Tryout{}, err
+	}
+	t := in.Tryout
+	t.PassScore = DefaultPassScore
+	if in.PassScore != nil {
+		t.PassScore = *in.PassScore
+	}
+	return t, nil
+}
+
+func (h *Handler) createTryout(w http.ResponseWriter, r *http.Request) {
+	in, err := decodeTryout(w, r)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
@@ -167,6 +187,10 @@ func normalizeTryout(t *Tryout) string {
 		return "duration_minutes must be between 1 and 300"
 	case t.QuestionCount < 0 || t.QuestionCount > 200:
 		return "question_count must be between 0 and 200"
+	case t.MaxAttempts < 0 || t.MaxAttempts > MaxAttemptsLimit:
+		return fmt.Sprintf("max_attempts must be between 0 (no limit) and %d", MaxAttemptsLimit)
+	case t.PassScore < 0 || t.PassScore > 100:
+		return "pass_score must be between 0 and 100"
 	}
 	return ""
 }

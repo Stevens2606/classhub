@@ -18,8 +18,8 @@ const pqForeignKeyViolation = "23503"
 func (s *Store) GetTryout(ctx context.Context, id int64) (api.Tryout, error) {
 	var t api.Tryout
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, course_id, title, duration_minutes, question_count FROM tryouts WHERE id = $1`, id).
-		Scan(&t.ID, &t.CourseID, &t.Title, &t.DurationMinutes, &t.QuestionCount)
+		`SELECT id, course_id, title, duration_minutes, question_count, max_attempts, pass_score FROM tryouts WHERE id = $1`, id).
+		Scan(&t.ID, &t.CourseID, &t.Title, &t.DurationMinutes, &t.QuestionCount, &t.MaxAttempts, &t.PassScore)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, api.ErrNotFound
 	}
@@ -67,14 +67,21 @@ func createQuestion(ctx context.Context, db queryRower, q *api.Question) error {
 // nothing and that request returns the attempt the first one created.
 func (s *Store) StartAttempt(ctx context.Context, tryoutID, userID int64, now time.Time) (int64, bool, error) {
 	var id int64
-	var resumed bool
+	var resumed, limitReached bool
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		// The share lock waits for a running question edit or tryout delete (they lock the row
 		// FOR UPDATE) and keeps the tryout from being deleted until this attempt is committed.
 		// The count is a separate statement so it sees what such an edit committed.
-		var duration, questions int
+		// Serializes starts of the same user in the same tryout, so the attempt count below
+		// cannot be read by two starts at once (one could insert after the other's attempt
+		// was already submitted, which the unique index would no longer stop).
+		if _, err := tx.ExecContext(ctx,
+			`SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))`, tryoutID, userID); err != nil {
+			return fmt.Errorf("lock user attempts: %w", err)
+		}
+		var duration, maxAttempts, questions, used int
 		err := tx.QueryRowContext(ctx,
-			`SELECT duration_minutes FROM tryouts WHERE id = $1 FOR SHARE`, tryoutID).Scan(&duration)
+			`SELECT duration_minutes, max_attempts FROM tryouts WHERE id = $1 FOR SHARE`, tryoutID).Scan(&duration, &maxAttempts)
 		if errors.Is(err, sql.ErrNoRows) {
 			return api.ErrNotFound
 		}
@@ -104,6 +111,17 @@ func (s *Store) StartAttempt(ctx context.Context, tryoutID, userID int64, now ti
 			}
 		}
 
+		// Counted after the advisory lock, in its own statement, so it includes what a
+		// previous start of this user committed.
+		if err := tx.QueryRowContext(ctx,
+			`SELECT count(*) FROM attempts WHERE tryout_id = $1 AND user_id = $2`, tryoutID, userID).Scan(&used); err != nil {
+			return fmt.Errorf("count attempts: %w", err)
+		}
+		if api.AttemptLimitReached(maxAttempts, used) {
+			limitReached = true // commit, so an expired attempt closed above stays graded
+			return nil
+		}
+
 		err = tx.QueryRowContext(ctx,
 			`INSERT INTO attempts (tryout_id, user_id, started_at) VALUES ($1, $2, $3)
 			 ON CONFLICT (tryout_id, user_id) WHERE submitted_at IS NULL DO NOTHING
@@ -125,6 +143,9 @@ func (s *Store) StartAttempt(ctx context.Context, tryoutID, userID int64, now ti
 		}
 		return nil
 	})
+	if err == nil && limitReached {
+		return 0, false, api.ErrAttemptLimit
+	}
 	return id, resumed, err
 }
 
@@ -313,6 +334,33 @@ func loadAnswers(ctx context.Context, db querier, attemptID int64) (map[int64]st
 }
 
 // Leaderboard keeps each user's best attempt (earliest one on a tie), then ranks those.
+func (s *Store) CourseResults(ctx context.Context, courseID, userID int64) ([]api.TryoutResult, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT t.id, count(a.id), max(a.score),
+		        coalesce(bool_or(a.submitted_at IS NULL AND a.started_at + t.duration_minutes * interval '1 minute' > now()), false)
+		 FROM tryouts t LEFT JOIN attempts a ON a.tryout_id = t.id AND a.user_id = $2
+		 WHERE t.course_id = $1
+		 GROUP BY t.id ORDER BY t.id`, courseID, userID)
+	if err != nil {
+		return nil, fmt.Errorf("course results: %w", err)
+	}
+	defer rows.Close()
+	var out []api.TryoutResult
+	for rows.Next() {
+		var r api.TryoutResult
+		var best sql.NullInt64
+		if err := rows.Scan(&r.TryoutID, &r.AttemptsUsed, &best, &r.Active); err != nil {
+			return nil, fmt.Errorf("scan course results: %w", err)
+		}
+		if best.Valid {
+			score := int(best.Int64)
+			r.BestScore = &score
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) Leaderboard(ctx context.Context, tryoutID int64, limit int) ([]api.LeaderboardEntry, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT user_id, score, correct_count, submitted_at FROM (

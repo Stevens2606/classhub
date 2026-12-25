@@ -61,13 +61,35 @@ func (h *Handler) deleteCourseContent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// courseResults gives one student's attempts and best score per tryout of a course.
+func (h *Handler) courseResults(w http.ResponseWriter, r *http.Request) {
+	courseID, ok := idFromPath(w, r)
+	if !ok {
+		return
+	}
+	userID, err := strconv.ParseInt(r.URL.Query().Get("user_id"), 10, 64)
+	if err != nil || userID <= 0 {
+		writeError(w, http.StatusBadRequest, "user_id query parameter is required")
+		return
+	}
+	results, err := h.store.CourseResults(r.Context(), courseID, userID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if results == nil {
+		results = []TryoutResult{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": results})
+}
+
 func (h *Handler) updateTryout(w http.ResponseWriter, r *http.Request) {
 	id, ok := idFromPath(w, r)
 	if !ok {
 		return
 	}
-	var in Tryout
-	if err := decodeJSON(w, r, &in); err != nil {
+	in, err := decodeTryout(w, r)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
