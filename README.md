@@ -56,6 +56,43 @@ sequenceDiagram
     API-->>S: materials
 ```
 
+### Taking a tryout
+
+```mermaid
+sequenceDiagram
+    actor S as Student
+    participant API as Laravel API
+    participant C as Go content service
+    participant DB as PostgreSQL (classhub_content)
+
+    S->>API: POST /api/tryouts/3/start
+    API->>C: GET /tryouts/3
+    C-->>API: tryout (course_id, duration)
+    API->>API: paid for this course? (else 403)
+    API->>C: POST /tryouts/3/attempts {user_id from token}
+    C->>DB: one active attempt per user (partial unique index)
+    C-->>API: attempt + questions, no answer key
+    API-->>S: attempt, deadline, questions
+
+    loop each answer, until the deadline
+        S->>API: PUT /api/attempts/12/answers {question_id, chosen_option}
+        API->>C: GET /attempts/12 (owner and paid check)
+        API->>C: PUT /attempts/12/answers
+        C->>DB: lock attempt, refuse if submitted or time is up (409)
+        C-->>API: saved
+        API-->>S: saved
+    end
+
+    S->>API: POST /api/attempts/12/submit
+    API->>C: GET /attempts/12 (owner and paid check)
+    API->>C: POST /attempts/12/submit
+    C->>DB: grade on the server, set score and submitted_at (once)
+    C-->>API: score, correct answers, explanations
+    API-->>S: result
+    S->>API: GET /api/tryouts/3/leaderboard
+    API-->>S: top 10, best score per student
+```
+
 ## Features
 
 | Area | What it does |
@@ -63,6 +100,8 @@ sequenceDiagram
 | Authentication | Register, email OTP verification, login, logout with Laravel Sanctum tokens |
 | OTP safety | 6 digits, valid 10 minutes, stored only as a hash, max 5 wrong attempts, rate limited |
 | Courses | Public course list; content only for students who paid |
+| Tryouts | Timed multiple choice tryouts: answers saved as you go, graded on the server (0-100), answer key and explanations shown only after submit, top 10 leaderboard |
+| Tryout rules | One active attempt per student (database unique index), no answers after submit or after the time limit, submit is idempotent, students only see their own attempts |
 | Promo codes | Percent or fixed discount, usage limit, expiry date, checked under a database lock |
 | Payments | Midtrans Snap (sandbox), webhook with signature and amount check, idempotent handling |
 | Microservice | Go service with its own database, protected by an internal key, graceful shutdown |
@@ -206,13 +245,33 @@ docker compose start content-service
 | GET | `/api/courses/{id}` | - | Course detail |
 | GET | `/api/courses/{id}/materials` | Token, paid | Materials (Go service) |
 | GET | `/api/courses/{id}/tryouts` | Token, paid | Tryouts (Go service) |
+| POST | `/api/tryouts/{id}/start` | Token, paid | Start a tryout, or resume the running attempt |
+| PUT | `/api/attempts/{id}/answers` | Token, owner | Save or change one answer (`question_id`, `chosen_option` A-E) |
+| POST | `/api/attempts/{id}/submit` | Token, owner | Submit and get the score (submitting twice gives the same result) |
+| GET | `/api/attempts/{id}` | Token, owner | Attempt with time left; answer key only after submit |
+| GET | `/api/tryouts/{id}/leaderboard` | Token, paid | Top 10, best score per student |
 | POST | `/api/promos/validate` | Token | Price preview with a promo code |
 | POST | `/api/orders` | Token | Create an order, returns the Midtrans payment URL |
 | GET | `/api/orders` | Token | My orders |
 | GET | `/api/orders/{order_code}` | Token | One order |
 | POST | `/api/payments/midtrans/notification` | Signature | Midtrans webhook |
 
-Content service (internal, needs the `X-Internal-Key` header): `GET/POST /materials`, `GET/POST /tryouts`, `GET /healthz`.
+Content service (internal, needs the `X-Internal-Key` header):
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| GET/POST | `/materials` | List (by `course_id`) or create materials |
+| GET/POST | `/tryouts` | List (by `course_id`) or create tryouts |
+| GET | `/tryouts/{id}` | One tryout (the API reads its `course_id` for the paid check) |
+| POST | `/tryouts/{id}/questions` | Add a question: `body`, `options` (4 or 5), `correct_option`, `explanation`, `position` |
+| POST | `/tryouts/{id}/attempts` | Start an attempt for `user_id`; `201` new, `200` when one is still running |
+| PUT | `/attempts/{id}/answers` | Save an answer; `409` after submit or after the time limit |
+| POST | `/attempts/{id}/submit` | Grade and close the attempt (idempotent) |
+| GET | `/attempts/{id}` | Attempt and questions; `correct_option` and `explanation` only after submit |
+| GET | `/tryouts/{id}/leaderboard` | Top 10, best submitted score per user |
+| GET | `/healthz` | Health check (no key needed) |
+
+The demo data includes **Algebra practice tryout** (course 1, 15 minutes, 10 questions).
 
 ## Design decisions
 
@@ -220,6 +279,8 @@ Content service (internal, needs the `X-Internal-Key` header): `GET/POST /materi
 - **OTP stored as a hash.** A leaked database does not reveal valid codes. Attempts are limited and codes expire.
 - **Webhook verification.** Every Midtrans notification is checked with its SHA-512 signature and the amount. A paid order is never changed again if Midtrans retries.
 - **Transaction around checkout.** Order creation, promo usage, and the gateway call succeed or roll back together. The promo row is locked so the last slot cannot be used twice.
+- **Tryouts graded where the answer key lives.** The client never gets `correct_option` before submitting, and never sends a score. The user id is taken from the token by the API, not from the request.
+- **Rules enforced by the database.** A partial unique index allows one unsubmitted attempt per student and tryout, so two parallel "start" requests cannot create two attempts. Saving an answer and submitting lock the attempt row, so they never interleave.
 - **Sandbox only.** Midtrans runs in sandbox mode. No real money is moved.
 
 ## Project structure
@@ -256,7 +317,7 @@ go mod tidy
 go test ./...
 ```
 
-The Go service has unit tests for authentication, validation, and the list and create endpoints, using an in-memory store.
+The Go service has unit tests for authentication, validation, and the list and create endpoints, using an in-memory store. The tryout tests check that the answer key never appears before submit, that the score is computed correctly (unanswered questions count as wrong), that a second submit returns the same result, that answers are refused once the time is up, and the one-active-attempt and leaderboard rules.
 
 **Laravel API** (with the stack running)
 
@@ -272,6 +333,7 @@ The Laravel tests run on an in-memory SQLite database that is forced in `phpunit
 - the Midtrans webhook: signature check, amount check, retried notifications, and paid orders that never go back
 - access control: only paying students can read materials and tryouts
 - resilience: when the content service is down, content returns `503` and everything else keeps working
+- tryouts: students who have not paid get `403`, nobody can read or change another student's attempt, the user id always comes from the token, and a content service outage gives `503`
 
 ## Roadmap
 
