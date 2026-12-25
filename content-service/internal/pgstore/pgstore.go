@@ -128,44 +128,6 @@ WHERE q.id = t.id AND t.question_count <> q.n`)
 	return err
 }
 
-// SeedIfEmpty inserts demo content for the two demo courses created by the main API's seeder,
-// then the demo tryout with questions (also added to databases seeded by an older version).
-func (s *Store) SeedIfEmpty(ctx context.Context) error {
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM materials`).Scan(&n); err != nil {
-		return err
-	}
-	if n == 0 {
-		if err := s.seedMaterialsAndTryouts(ctx); err != nil {
-			return err
-		}
-	}
-	return s.seedDemoTryout(ctx)
-}
-
-func (s *Store) seedMaterialsAndTryouts(ctx context.Context) error {
-	materials := []api.Material{
-		{CourseID: 1, Title: "Algebra basics (PDF)", Type: "pdf", URL: "https://example.com/algebra-basics.pdf", Position: 1},
-		{CourseID: 1, Title: "Linear equations walkthrough", Type: "video", URL: "https://example.com/linear-equations", Position: 2},
-		{CourseID: 2, Title: "Newton's laws summary", Type: "article", URL: "https://example.com/newtons-laws", Position: 1},
-	}
-	for i := range materials {
-		if err := s.CreateMaterial(ctx, &materials[i]); err != nil {
-			return err
-		}
-	}
-	tryouts := []api.Tryout{
-		{CourseID: 1, Title: "Algebra tryout 1", DurationMinutes: 60, QuestionCount: 30, PassScore: 70},
-		{CourseID: 2, Title: "Mechanics tryout 1", DurationMinutes: 90, QuestionCount: 40, PassScore: 70},
-	}
-	for i := range tryouts {
-		if err := s.CreateTryout(ctx, &tryouts[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (s *Store) ListMaterials(ctx context.Context, courseID int64) ([]api.Material, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, course_id, title, type, url, position FROM materials WHERE course_id = $1 ORDER BY position, id`, courseID)

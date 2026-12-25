@@ -41,9 +41,7 @@ func main() {
 	if err := store.Migrate(ctx); err != nil {
 		log.Fatalf("migrate: %v", err)
 	}
-	if err := store.SeedIfEmpty(ctx); err != nil {
-		log.Fatalf("seed: %v", err)
-	}
+	// Demo content is added by the main API's seeder (php artisan db:seed), through this service.
 
 	srv := &http.Server{
 		Addr:              ":" + port,
