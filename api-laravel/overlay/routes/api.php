@@ -80,6 +80,10 @@ Route::middleware('auth:sanctum')->group(function () {
 
             Route::get('reports/sales', [Admin\ReportController::class, 'sales']);
 
+            Route::get('refund-cases', [Admin\RefundCaseController::class, 'index']);
+            Route::get('refund-cases/count', [Admin\RefundCaseController::class, 'count']);
+            Route::post('refund-cases/{refundCase}/resolve', [Admin\RefundCaseController::class, 'resolve'])->whereNumber('refundCase');
+
             Route::get('users', [Admin\UserController::class, 'index']);
             Route::put('users/{user}/role', [Admin\UserController::class, 'updateRole']);
         });

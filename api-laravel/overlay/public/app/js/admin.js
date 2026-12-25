@@ -62,12 +62,13 @@ function adminNav(active) {
       ['reports', '#/admin/reports', 'Laporan penjualan', ICON.chart(18)],
       ['promos', '#/admin/promos', 'Promo', ICON.tag(18)],
       ['users', '#/admin/users', 'Pengguna', ICON.users(18)],
+      ['refunds', '#/admin/refunds', 'Refund', ICON.receipt(18)],
     );
   }
   const links = items
     .map(([key, href, label, icon]) => `<a href="${href}" ${key === active ? 'aria-current="page"' : ''}
         class="inline-flex shrink-0 items-center gap-2 border-b-2 border-transparent px-1 pb-3 pt-1 text-sm font-semibold text-muted hover:text-ink
-               aria-[current=page]:border-brand-600 aria-[current=page]:text-brand-700">${icon}${label}</a>`)
+               aria-[current=page]:border-brand-600 aria-[current=page]:text-brand-700">${icon}${label}${key === 'refunds' ? refundBadge() : ''}</a>`)
     .join('');
   return `
     <div class="mb-8 border-b border-line">
@@ -77,7 +78,37 @@ function adminNav(active) {
 }
 
 function adminPage(active, body) {
+  // Runs after the caller has put this markup on the page.
+  setTimeout(refreshRefundBadge, 0);
   return `<div class="mx-auto max-w-page">${adminNav(active)}${body}</div>`;
+}
+
+// ---------- open refund cases badge (admin only) ----------
+
+const REFUND_COUNT_TTL_MS = 30000;
+const refundCount = { open: 0, fetchedAt: 0 };
+
+function refundBadge() {
+  const n = refundCount.open;
+  return `<span data-refund-badge class="relative ${n ? 'inline-flex' : 'hidden'} items-center"><span class="sr-only">, </span>
+    <span class="inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-danger-600 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white tabular">${esc(n)}</span>
+    <span class="sr-only"> kasus terbuka</span></span>`;
+}
+
+function setRefundCount(open) {
+  refundCount.open = Number(open) || 0;
+  refundCount.fetchedAt = Date.now();
+  $$('[data-refund-badge]').forEach((badge) => {
+    badge.outerHTML = refundBadge();
+  });
+}
+
+async function refreshRefundBadge() {
+  if (!isAdmin() || Date.now() - refundCount.fetchedAt < REFUND_COUNT_TTL_MS) return;
+  try {
+    const { data } = await api('/admin/refund-cases/count');
+    setRefundCount(data.open);
+  } catch (e) { /* the badge is a hint; the page itself reports errors */ }
 }
 
 const pageHeading = (title, text, action = '') => `

@@ -21,6 +21,7 @@ const routes = [
   [/^\/admin\/reports$/, viewAdminReports],
   [/^\/admin\/promos$/, viewAdminPromos],
   [/^\/admin\/users$/, viewAdminUsers],
+  [/^\/admin\/refunds$/, viewAdminRefunds],
 ];
 
 async function route() {

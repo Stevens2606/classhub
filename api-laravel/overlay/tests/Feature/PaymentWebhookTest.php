@@ -179,8 +179,26 @@ class PaymentWebhookTest extends TestCase
         $this->postJson('/api/payments/midtrans/notification', $this->notification($late))->assertOk();
 
         $this->assertSame(Order::PAID, $late->fresh()->status);
+        $this->assertDatabaseHas('refund_cases', [
+            'order_id' => $late->id, 'user_id' => $late->user_id, 'course_id' => $late->course_id,
+            'amount' => $late->gross_amount, 'status' => 'open',
+        ]);
+        // A retried notification does not open a second case.
+        $this->postJson('/api/payments/midtrans/notification', $this->notification($late))->assertOk();
+        $this->assertDatabaseCount('refund_cases', 1);
         \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')
             ->withArgs(fn (string $message) => str_contains($message, 'Duplicate payment') && str_contains($message, $late->order_code));
+    }
+
+    public function test_a_late_payment_without_another_paid_order_opens_no_refund_case(): void
+    {
+        $late = $this->pendingOrder();
+        $late->update(['status' => Order::EXPIRED]);
+
+        $this->postJson('/api/payments/midtrans/notification', $this->notification($late))->assertOk();
+
+        $this->assertSame(Order::PAID, $late->fresh()->status);
+        $this->assertDatabaseCount('refund_cases', 0);
     }
 
     public function test_expire_and_cancel_give_the_promo_use_back(): void

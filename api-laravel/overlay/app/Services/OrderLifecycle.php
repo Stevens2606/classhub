@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\Promo;
+use App\Models\RefundCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -19,6 +20,7 @@ class OrderLifecycle
     public const SOURCE_STUDENT = 'student';
     public const SOURCE_SYSTEM = 'system';
     public const SOURCE_SIMULATOR = 'simulator';
+    public const SOURCE_ADMIN = 'admin';
 
     /**
      * Allowed moves. A paid order only moves on a refund. Orders that ended without payment can
@@ -56,7 +58,7 @@ class OrderLifecycle
             $allowed = in_array($to, self::TRANSITIONS[$from] ?? [], true);
 
             if ($allowed) {
-                $this->warnAboutDuplicatePayment($locked, $from, $to);
+                $this->openRefundCaseForDuplicatePayment($locked, $from, $to);
                 $locked->status = $to;
                 if ($to === Order::PAID) {
                     $locked->paid_at = now();
@@ -77,9 +79,9 @@ class OrderLifecycle
     /**
      * A late payment for an order that had already ended (expired/cancelled/failed) is honored,
      * because the money was really received. If the student meanwhile bought the course with
-     * another order, they have paid twice: that needs a manual refund, so it is logged loudly.
+     * another order, they have paid twice: a refund case is opened for an admin (and logged).
      */
-    private function warnAboutDuplicatePayment(Order $order, string $from, string $to): void
+    private function openRefundCaseForDuplicatePayment(Order $order, string $from, string $to): void
     {
         if ($to !== Order::PAID || $from === Order::PENDING) {
             return;
@@ -88,10 +90,18 @@ class OrderLifecycle
             ->where('course_id', $order->course_id)
             ->where('status', Order::PAID)
             ->whereKeyNot($order->id)
-            ->value('order_code');
-        if ($otherPaid !== null) {
-            Log::warning("Duplicate payment: order {$order->order_code} was paid late, but {$otherPaid} already paid for the same course. Refund one of them.");
+            ->first(['id', 'order_code']);
+        if ($otherPaid === null) {
+            return;
         }
+        // One case per order: a retried notification cannot open a second one.
+        RefundCase::firstOrCreate(['order_id' => $order->id], [
+            'duplicate_of_order_id' => $otherPaid->id,
+            'user_id' => $order->user_id,
+            'course_id' => $order->course_id,
+            'amount' => $order->gross_amount,
+        ]);
+        Log::warning("Duplicate payment: order {$order->order_code} was paid late, but {$otherPaid->order_code} already paid for the same course. A refund case was opened.");
     }
 
     /**

@@ -137,6 +137,7 @@ const MESSAGES_ID = {
   'tryout already has attempts; its questions can no longer be changed': 'Tryout ini sudah dikerjakan siswa, jadi soal dan kuncinya dikunci agar nilai tetap adil.',
   'tryout already has attempts and cannot be deleted': 'Tryout ini sudah dikerjakan siswa, jadi tidak bisa dihapus.',
   'This promo has been used. Deactivate it instead.': 'Promo ini sudah dipakai, jadi tidak bisa dihapus. Nonaktifkan saja.',
+  'This refund case is already resolved.': 'Kasus ini sudah ditandai selesai.',
   'You cannot change your own role.': 'Kamu tidak bisa mengubah peranmu sendiri.',
   'The correct option must be one of the given options.': 'Kunci jawaban harus salah satu pilihan yang ada.',
   'The usage limit cannot be lower than the number of times it was already used.': 'Batas pemakaian tidak boleh lebih kecil dari jumlah yang sudah terpakai.',
