@@ -119,7 +119,13 @@ func (h *Handler) listQuestions(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []Question{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": items})
+	locked, err := h.store.TryoutHasAttempts(r.Context(), tryoutID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	// locked: students have taken the tryout, so only text and explanation stay editable.
+	writeJSON(w, http.StatusOK, map[string]any{"data": items, "locked": locked})
 }
 
 func (h *Handler) updateQuestion(w http.ResponseWriter, r *http.Request) {

@@ -299,7 +299,7 @@ func storeError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, ErrNoQuestions), errors.Is(err, ErrInvalidAnswer):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
-	case errors.Is(err, ErrAttemptSubmitted), errors.Is(err, ErrAttemptExpired), errors.Is(err, ErrTryoutHasAttempts), errors.Is(err, ErrQuestionsLocked):
+	case errors.Is(err, ErrAttemptSubmitted), errors.Is(err, ErrAttemptExpired), errors.Is(err, ErrTryoutHasAttempts), errors.Is(err, ErrQuestionsLocked), errors.Is(err, ErrAnswerKeyLocked):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		serverError(w, err)

@@ -267,12 +267,16 @@ func (f *fakeStore) ListQuestions(_ context.Context, tryoutID int64) ([]Question
 	return f.tryoutQuestions(tryoutID), nil
 }
 
+func (f *fakeStore) TryoutHasAttempts(_ context.Context, tryoutID int64) (bool, error) {
+	return f.hasAttempts(tryoutID), nil
+}
+
 func (f *fakeStore) UpdateQuestion(_ context.Context, q *Question) error {
-	if f.hasAttempts(q.TryoutID) {
-		return ErrQuestionsLocked
-	}
 	for i := range f.questions {
 		if f.questions[i].ID == q.ID && f.questions[i].TryoutID == q.TryoutID {
+			if f.hasAttempts(q.TryoutID) && !OnlyTextChanged(f.questions[i], *q) {
+				return ErrAnswerKeyLocked
+			}
 			f.questions[i] = *q
 			return nil
 		}

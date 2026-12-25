@@ -111,7 +111,7 @@ class AdminContentTest extends TestCase
     {
         $this->fakeContent([
             'GET /tryouts/3' => ['id' => 3, 'course_id' => $this->course->id, 'title' => 'Aljabar'],
-            'GET /tryouts/3/questions' => [['id' => 1, 'correct_option' => 'B']],
+            'GET /tryouts/3/questions' => Http::response(['data' => [['id' => 1, 'correct_option' => 'B']], 'locked' => true]),
             'GET /tryouts/4' => ['id' => 4, 'course_id' => $this->course->id + 100],
         ]);
         $this->actingAs($this->instructor);
@@ -119,7 +119,8 @@ class AdminContentTest extends TestCase
         $this->getJson("/api/admin/courses/{$this->course->id}/tryouts/3/questions")
             ->assertOk()
             ->assertJsonPath('data.tryout.title', 'Aljabar')
-            ->assertJsonPath('data.questions.0.correct_option', 'B');
+            ->assertJsonPath('data.questions.0.correct_option', 'B')
+            ->assertJsonPath('data.locked', true);
 
         // A tryout of another course is 404, even though this instructor owns the course in the URL.
         $this->getJson("/api/admin/courses/{$this->course->id}/tryouts/4/questions")->assertNotFound();
@@ -160,6 +161,27 @@ class AdminContentTest extends TestCase
         $this->postJson("/api/admin/courses/{$this->course->id}/tryouts/3/questions", $this->question())
             ->assertStatus(409)
             ->assertJsonPath('message', 'tryout already has attempts; its questions can no longer be changed');
+    }
+
+    public function test_a_taken_tryout_accepts_a_text_fix_but_not_a_new_key(): void
+    {
+        $this->fakeContent([
+            'GET /tryouts/3' => ['id' => 3, 'course_id' => $this->course->id],
+            'PUT /tryouts/3/questions/7' => function (Request $request) {
+                return $request['correct_option'] === 'B'
+                    ? Http::response(['data' => ['id' => 7, 'body' => $request['body']]])
+                    : Http::response(['error' => 'tryout already has attempts; only the question text and explanation can be changed'], 409);
+            },
+        ]);
+        $this->actingAs($this->instructor);
+        $url = "/api/admin/courses/{$this->course->id}/tryouts/3/questions/7";
+
+        $this->putJson($url, $this->question(['body' => 'Berapa 2 + 2 ?', 'position' => 1]))
+            ->assertOk()
+            ->assertJsonPath('data.body', 'Berapa 2 + 2 ?');
+        $this->putJson($url, $this->question(['correct_option' => 'c', 'position' => 1]))
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'tryout already has attempts; only the question text and explanation can be changed');
     }
 
     public function test_an_outage_is_a_503(): void

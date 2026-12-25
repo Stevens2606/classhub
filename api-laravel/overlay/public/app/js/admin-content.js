@@ -235,7 +235,7 @@ async function viewAdminQuestions(courseId, tryoutId) {
   const response = await loadManaged(() => api(base));
   if (!response) return;
   const { data } = response;
-  const state = { base, courseId, tryout: data.tryout, questions: data.questions };
+  const state = { base, courseId, tryout: data.tryout, questions: data.questions, locked: Boolean(data.locked) };
   renderQuestionEditor(state);
   focusHeading();
 }
@@ -261,7 +261,7 @@ function renderQuestionEditor(state) {
           </div>
           <div class="flex shrink-0 flex-col gap-1 sm:flex-row">
             <button type="button" data-edit-question="${esc(q.id)}" class="${BTN_QUIET} !px-3" aria-label="Ubah soal ${i + 1}">${ICON.edit(18)}</button>
-            <button type="button" data-delete-question="${esc(q.id)}" class="${BTN_QUIET} !px-3 !text-danger-600 hover:!bg-danger-50" aria-label="Hapus soal ${i + 1}">${ICON.trash(18)}</button>
+            ${state.locked ? '' : `<button type="button" data-delete-question="${esc(q.id)}" class="${BTN_QUIET} !px-3 !text-danger-600 hover:!bg-danger-50" aria-label="Hapus soal ${i + 1}">${ICON.trash(18)}</button>`}
           </div>
         </div>
       </li>`)
@@ -272,6 +272,7 @@ function renderQuestionEditor(state) {
       ${backLink(`#/admin/courses/${esc(state.courseId)}?tab=tryouts`, 'Daftar tryout')}
       <h1 class="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">${esc(tryout.title)}</h1>
       <p class="mt-1 text-[15px] text-muted">${esc(tryout.duration_minutes)} menit, ${questions.length} soal. Kunci jawaban hanya terlihat di sini dan setelah siswa mengumpulkan.</p>
+      ${state.locked ? `<div class="mt-4">${notice('Tryout ini sudah dikerjakan siswa. Kamu masih bisa membetulkan teks soal dan pembahasan, tetapi pilihan dan kunci jawaban dikunci agar nilai tetap adil.')}</div>` : ''}
     </div>
     <div class="grid items-start gap-6 lg:grid-cols-[1fr_26rem]">
       <section aria-label="Daftar soal">
@@ -303,6 +304,13 @@ function optionRow(index, text, isKey) {
 }
 
 function showQuestionForm(state, question) {
+  if (state.locked && !question) {
+    $('#question-form-box').innerHTML = `<div class="${CARD} p-5">
+      <h2 class="font-bold">Membetulkan soal</h2>
+      <p class="mt-1 text-sm text-muted">Pilih tombol ubah pada soal untuk membetulkan teks pertanyaan atau pembahasannya. Soal baru tidak bisa ditambahkan ke tryout yang sudah dikerjakan.</p>
+    </div>`;
+    return;
+  }
   const q = question || { body: '', options: ['', '', '', ''], correct_option: 'A', explanation: '' };
   const box = $('#question-form-box');
   box.innerHTML = `
@@ -312,7 +320,7 @@ function showQuestionForm(state, question) {
       <div>${fieldLabelHtml('question-body', 'Pertanyaan')}<textarea id="question-body" name="body" rows="3" required maxlength="5000" class="${INPUT}">${esc(q.body)}</textarea></div>
       <fieldset>
         <legend class="mb-1 text-sm font-semibold">Pilihan jawaban</legend>
-        <p class="mb-2.5 text-xs text-muted">Pilih huruf untuk menandai kunci jawaban. 4 sampai 5 pilihan.</p>
+        <p class="mb-2.5 text-xs text-muted">${state.locked ? 'Pilihan dan kunci jawaban dikunci karena tryout sudah dikerjakan.' : 'Pilih huruf untuk menandai kunci jawaban. 4 sampai 5 pilihan.'}</p>
         <div id="option-rows" class="space-y-2.5">${q.options.map((text, i) => optionRow(i, text, LETTERS[i] === q.correct_option)).join('')}</div>
         <div class="mt-2.5 flex gap-2">
           <button type="button" id="add-option" class="${BTN_QUIET} !px-3 !py-2">${ICON.plus(16)}Tambah pilihan E</button>
@@ -329,8 +337,14 @@ function showQuestionForm(state, question) {
 
   const form = $('#question-form');
   const rows = $('#option-rows');
+  if (state.locked) lockOptionInputs(rows);
   const syncOptionButtons = () => {
     const count = $$('[data-option-row]', rows).length;
+    if (state.locked) {
+      $('#add-option').classList.add('!hidden');
+      $('#remove-option').classList.add('!hidden');
+      return;
+    }
     // A class, not the hidden attribute: the button's inline-flex class would win over [hidden].
     $('#add-option').classList.toggle('!hidden', count >= LETTERS.length);
     $('#remove-option').classList.toggle('!hidden', count <= 4);
@@ -351,6 +365,18 @@ function showQuestionForm(state, question) {
   const cancel = $('[data-cancel]', form);
   if (cancel) cancel.addEventListener('click', () => showQuestionForm(state, null));
   form.addEventListener('submit', (event) => saveQuestion(event, state, question));
+}
+
+/** A taken tryout: options and key are shown but cannot be changed (the server refuses too). */
+function lockOptionInputs(rows) {
+  $$('input[name^="options."]', rows).forEach((input) => {
+    input.readOnly = true;
+    input.classList.add('bg-paper', 'text-muted');
+  });
+  $$('input[type="radio"]', rows).forEach((radio) => {
+    radio.disabled = true;
+  });
+  $$('label', rows).forEach((label) => label.classList.replace('cursor-pointer', 'cursor-not-allowed'));
 }
 
 async function saveQuestion(event, state, question) {

@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -118,25 +119,81 @@ func TestQuestionEditorShowsKeysAndKeepsCountInSync(t *testing.T) {
 	}
 }
 
-func TestQuestionsAreLockedOnceStudentsStarted(t *testing.T) {
+func TestTakenTryoutLocksAddingDeletingAndTheAnswerKey(t *testing.T) {
 	f := newTryoutFixture(t)
 	f.start(t, 7)
 
-	q := `{"body":"Baru?","options":["1","2","3","4"],"correct_option":"A"}`
-	for _, rt := range [][3]string{
-		{"POST", "/tryouts/1/questions", q},
-		{"PUT", "/tryouts/1/questions/1", q},
-		{"DELETE", "/tryouts/1/questions/1", ""},
-	} {
-		rec := do(f.h, rt[0], rt[1], rt[2], true)
-		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "can no longer be changed") {
-			t.Errorf("%s %s after an attempt: got %d %s, want 409", rt[0], rt[1], rec.Code, rec.Body.String())
+	if rec := do(f.h, "GET", "/tryouts/1/questions", "", true); !strings.Contains(rec.Body.String(), `"locked":true`) {
+		t.Fatalf("editor must say the tryout is locked: %s", rec.Body.String())
+	}
+
+	original := f.store.questions[0] // key A, options as in the fixture
+	opts, _ := json.Marshal(original.Options)
+	changed, _ := json.Marshal(append([]string{"lain"}, original.Options[1:]...))
+	fifth, _ := json.Marshal(append(append([]string{}, original.Options...), "E baru"))
+	cases := []struct{ name, method, path, body, want string }{
+		{"add a question", "POST", "/tryouts/1/questions", `{"body":"Baru?","options":["1","2","3","4"],"correct_option":"A"}`, "can no longer be changed"},
+		{"delete a question", "DELETE", "/tryouts/1/questions/1", "", "can no longer be changed"},
+		{"change the key", "PUT", "/tryouts/1/questions/1", `{"body":"x","options":` + string(opts) + `,"correct_option":"B","position":` + itoa(original.Position) + `}`, "only the question text"},
+		{"change an option", "PUT", "/tryouts/1/questions/1", `{"body":"x","options":` + string(changed) + `,"correct_option":"A","position":` + itoa(original.Position) + `}`, "only the question text"},
+		{"add an option", "PUT", "/tryouts/1/questions/1", `{"body":"x","options":` + string(fifth) + `,"correct_option":"A","position":` + itoa(original.Position) + `}`, "only the question text"},
+	}
+	for _, c := range cases {
+		rec := do(f.h, c.method, c.path, c.body, true)
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), c.want) {
+			t.Errorf("%s: got %d %s, want 409 %q", c.name, rec.Code, rec.Body.String(), c.want)
 		}
 	}
-	if len(f.store.questions) != 4 || f.store.questions[0].CorrectOption != "A" {
-		t.Fatalf("questions must be unchanged, got %+v", f.store.questions)
+	if len(f.store.questions) != 4 || f.store.questions[0].Body != original.Body || f.store.questions[0].CorrectOption != "A" {
+		t.Fatalf("questions must be unchanged, got %+v", f.store.questions[0])
 	}
 }
+
+func TestTakenTryoutStillAllowsFixingTextAndExplanation(t *testing.T) {
+	f := newTryoutFixture(t)
+	f.start(t, 7)
+	original := f.store.questions[0]
+	opts, _ := json.Marshal(original.Options)
+
+	body := `{"body":"Teks yang sudah dibetulkan","options":` + string(opts) + `,"correct_option":"a","explanation":"Pembahasan baru","position":` + itoa(original.Position) + `}`
+	rec := do(f.h, "PUT", "/tryouts/1/questions/1", body, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("fixing a typo: got %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	got := f.store.questions[0]
+	if got.Body != "Teks yang sudah dibetulkan" || got.Explanation != "Pembahasan baru" || got.CorrectOption != "A" {
+		t.Fatalf("text and explanation must change, key must stay: %+v", got)
+	}
+}
+
+func TestOnlyTextChanged(t *testing.T) {
+	base := Question{Body: "a", Options: []string{"1", "2", "3", "4"}, CorrectOption: "B", Explanation: "e", Position: 2}
+	with := func(edit func(*Question)) Question {
+		q := base
+		q.Options = append([]string{}, base.Options...)
+		edit(&q)
+		return q
+	}
+	cases := []struct {
+		name string
+		next Question
+		want bool
+	}{
+		{"same", with(func(q *Question) {}), true},
+		{"body and explanation", with(func(q *Question) { q.Body, q.Explanation = "b", "f" }), true},
+		{"key", with(func(q *Question) { q.CorrectOption = "C" }), false},
+		{"option text", with(func(q *Question) { q.Options[3] = "5" }), false},
+		{"option count", with(func(q *Question) { q.Options = append(q.Options, "5") }), false},
+		{"position", with(func(q *Question) { q.Position = 3 }), false},
+	}
+	for _, c := range cases {
+		if got := OnlyTextChanged(base, c.next); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
 
 func TestDeleteCourseContentIsAllOrNothing(t *testing.T) {
 	store := &fakeStore{

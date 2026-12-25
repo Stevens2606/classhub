@@ -131,6 +131,7 @@ const MESSAGES_ID = {
   'You do not have access to this page.': 'Kamu tidak punya akses ke halaman ini.',
   'This course already has orders. Set it to draft to hide it instead.': 'Kursus ini sudah pernah dipesan, jadi tidak bisa dihapus. Ubah statusnya ke draf untuk menyembunyikannya.',
   'Course content could not be removed right now. Please try again later.': 'Materi kursus belum bisa dihapus sekarang. Coba lagi beberapa saat lagi.',
+  'tryout already has attempts; only the question text and explanation can be changed': 'Tryout ini sudah dikerjakan siswa. Hanya teks soal dan pembahasan yang bisa diubah.',
   'tryout already has attempts; its questions can no longer be changed': 'Tryout ini sudah dikerjakan siswa, jadi soal dan kuncinya dikunci agar nilai tetap adil.',
   'tryout already has attempts and cannot be deleted': 'Tryout ini sudah dikerjakan siswa, jadi tidak bisa dihapus.',
   'This promo has been used. Deactivate it instead.': 'Promo ini sudah dipakai, jadi tidak bisa dihapus. Nonaktifkan saja.',

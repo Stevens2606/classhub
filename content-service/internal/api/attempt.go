@@ -19,6 +19,8 @@ var (
 	// ErrQuestionsLocked keeps scores comparable: once someone has started a tryout, its
 	// questions and answer keys no longer change.
 	ErrQuestionsLocked = errors.New("tryout already has attempts; its questions can no longer be changed")
+	// ErrAnswerKeyLocked is returned when an edit of a taken tryout touches more than the text.
+	ErrAnswerKeyLocked = errors.New("tryout already has attempts; only the question text and explanation can be changed")
 )
 
 const (
@@ -36,6 +38,22 @@ type Question struct {
 	CorrectOption string   `json:"correct_option"`
 	Explanation   string   `json:"explanation"`
 	Position      int      `json:"position"`
+}
+
+// OnlyTextChanged reports whether next differs from current at most in the question text and
+// the explanation. Those may still be fixed after students took the tryout; the options, the
+// answer key and the order may not, because they decide (and explain) past scores.
+func OnlyTextChanged(current, next Question) bool {
+	if current.CorrectOption != next.CorrectOption || current.Position != next.Position ||
+		len(current.Options) != len(next.Options) {
+		return false
+	}
+	for i := range current.Options {
+		if current.Options[i] != next.Options[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Attempt is one student's run through a tryout.

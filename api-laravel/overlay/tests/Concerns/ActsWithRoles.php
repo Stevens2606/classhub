@@ -21,8 +21,8 @@ trait ActsWithRoles
     }
 
     /**
-     * $routes maps "METHOD /path" (query string ignored) to a response body (200) or a ready made
-     * response. Anything else answers 404 like the real service.
+     * $routes maps "METHOD /path" (query string ignored) to a response body (200), a ready made
+     * response, or a closure that receives the request and returns a response. Anything else answers 404 like the real service.
      */
     protected function fakeContent(array $routes): void
     {
@@ -32,7 +32,12 @@ trait ActsWithRoles
                 return Http::response(['error' => 'not found'], 404);
             }
 
-            return is_array($routes[$key]) ? Http::response(['data' => $routes[$key]]) : $routes[$key];
+            $answer = $routes[$key];
+            if ($answer instanceof \Closure) {
+                return $answer($request);
+            }
+
+            return is_array($answer) ? Http::response(['data' => $answer]) : $answer;
         });
     }
 

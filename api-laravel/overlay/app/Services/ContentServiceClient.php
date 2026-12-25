@@ -102,10 +102,17 @@ class ContentServiceClient
         $this->request()->delete("/tryouts/{$tryoutId}?course_id={$courseId}")->throw();
     }
 
-    /** Questions WITH answer keys: only for the course's instructor or an admin. */
+    /**
+     * Questions WITH answer keys: only for the course's instructor or an admin.
+     * locked is true once students took the tryout: then only text and explanation may change.
+     *
+     * @return array{questions: array, locked: bool}
+     */
     public function questions(int $tryoutId): array
     {
-        return $this->request()->get("/tryouts/{$tryoutId}/questions")->throw()->json('data', []);
+        $response = $this->request()->get("/tryouts/{$tryoutId}/questions")->throw();
+
+        return ['questions' => $response->json('data', []), 'locked' => (bool) $response->json('locked', false)];
     }
 
     public function createQuestion(int $tryoutId, array $question): array

@@ -95,7 +95,7 @@ class ContentController extends Controller
     public function questions(Course $course, int $tryout): JsonResponse
     {
         return $this->forTryout($course, $tryout, fn (array $t) => response()->json([
-            'data' => ['tryout' => $t, 'questions' => $this->content->questions($tryout)],
+            'data' => ['tryout' => $t] + $this->content->questions($tryout),
         ]));
     }
 

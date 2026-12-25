@@ -156,8 +156,21 @@ func (s *Store) UpdateQuestion(ctx context.Context, q *api.Question) error {
 		return fmt.Errorf("encode options: %w", err)
 	}
 	return s.withTx(ctx, func(tx *sql.Tx) error {
-		if err := lockQuestionsForEdit(ctx, tx, q.TryoutID); err != nil {
+		if err := lockTryout(ctx, tx, q.TryoutID, 0); err != nil {
 			return err
+		}
+		has, err := tryoutHasAttempts(ctx, tx, q.TryoutID)
+		if err != nil {
+			return err
+		}
+		if has {
+			current, err := loadQuestion(ctx, tx, q.TryoutID, q.ID)
+			if err != nil {
+				return err
+			}
+			if !api.OnlyTextChanged(current, *q) {
+				return api.ErrAnswerKeyLocked
+			}
 		}
 		res, err := tx.ExecContext(ctx,
 			`UPDATE questions SET body = $3, options = $4, correct_option = $5, explanation = $6, position = $7
@@ -165,6 +178,33 @@ func (s *Store) UpdateQuestion(ctx context.Context, q *api.Question) error {
 			q.ID, q.TryoutID, q.Body, options, q.CorrectOption, q.Explanation, q.Position)
 		return notFoundIfNoRows(res, err, "update question")
 	})
+}
+
+func loadQuestion(ctx context.Context, tx *sql.Tx, tryoutID, id int64) (api.Question, error) {
+	q := api.Question{ID: id, TryoutID: tryoutID}
+	var options []byte
+	err := tx.QueryRowContext(ctx,
+		`SELECT body, options, correct_option, explanation, position FROM questions WHERE id = $1 AND tryout_id = $2`,
+		id, tryoutID).Scan(&q.Body, &options, &q.CorrectOption, &q.Explanation, &q.Position)
+	if errors.Is(err, sql.ErrNoRows) {
+		return q, api.ErrNotFound
+	}
+	if err != nil {
+		return q, fmt.Errorf("load question %d: %w", id, err)
+	}
+	if err := json.Unmarshal(options, &q.Options); err != nil {
+		return q, fmt.Errorf("decode options of question %d: %w", id, err)
+	}
+	return q, nil
+}
+
+func (s *Store) TryoutHasAttempts(ctx context.Context, tryoutID int64) (bool, error) {
+	var has bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attempts WHERE tryout_id = $1)`, tryoutID).Scan(&has)
+	if err != nil {
+		return false, fmt.Errorf("check attempts of tryout %d: %w", tryoutID, err)
+	}
+	return has, nil
 }
 
 func (s *Store) DeleteQuestion(ctx context.Context, tryoutID, id int64) error {

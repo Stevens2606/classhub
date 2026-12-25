@@ -20,7 +20,7 @@ type Store interface {
 	// GetTryout returns ErrNotFound if the tryout does not exist.
 	GetTryout(ctx context.Context, id int64) (Tryout, error)
 	// CreateQuestion returns ErrNotFound if q.TryoutID does not exist, and ErrQuestionsLocked
-	// once the tryout has attempts (as do UpdateQuestion and DeleteQuestion). Adding or deleting
+	// once the tryout has attempts (as does DeleteQuestion). Adding or deleting
 	// questions keeps the tryout's question_count equal to the real number of questions.
 	CreateQuestion(ctx context.Context, q *Question) error
 	// StartAttempt returns the user's active attempt if there is one that is still running
@@ -43,6 +43,10 @@ type Store interface {
 	// DeleteTryout returns ErrTryoutHasAttempts when a student has already started it.
 	DeleteTryout(ctx context.Context, id, courseID int64) error
 	ListQuestions(ctx context.Context, tryoutID int64) ([]Question, error)
+	// TryoutHasAttempts tells the editor whether the questions are locked.
+	TryoutHasAttempts(ctx context.Context, tryoutID int64) (bool, error)
+	// UpdateQuestion returns ErrAnswerKeyLocked when the tryout has attempts and the edit
+	// changes more than the text and explanation (see OnlyTextChanged).
 	UpdateQuestion(ctx context.Context, q *Question) error
 	DeleteQuestion(ctx context.Context, tryoutID, id int64) error
 	// DeleteCourseContent removes all materials and tryouts of a course in one transaction,
