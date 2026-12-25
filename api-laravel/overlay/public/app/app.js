@@ -14,6 +14,13 @@ const routes = [
   [/^\/login$/, viewLogin],
   [/^\/register$/, viewRegister],
   [/^\/verify$/, viewVerify],
+  [/^\/admin$/, () => go('#/admin/courses')],
+  [/^\/admin\/courses$/, viewAdminCourses],
+  [/^\/admin\/courses\/(new|\d+)$/, viewAdminCourse],
+  [/^\/admin\/courses\/(\d+)\/tryouts\/(\d+)$/, viewAdminQuestions],
+  [/^\/admin\/reports$/, viewAdminReports],
+  [/^\/admin\/promos$/, viewAdminPromos],
+  [/^\/admin\/users$/, viewAdminUsers],
 ];
 
 async function route() {

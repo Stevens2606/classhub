@@ -65,6 +65,12 @@ const ICON = {
   tag: (s) => svg('<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/>', s),
   external: (s) => svg('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', s),
   logout: (s) => svg('<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>', s),
+  plus: (s) => svg('<path d="M12 5v14M5 12h14"/>', s),
+  edit: (s) => svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>', s),
+  trash: (s) => svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', s),
+  chart: (s) => svg('<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>', s),
+  users: (s) => svg('<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 7M18 20a6 6 0 0 0-2.5-4.9"/>', s),
+  panel: (s) => svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>', s),
   receipt: (s) => svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>', s),
 };
 
@@ -122,18 +128,41 @@ const MESSAGES_ID = {
   'time is up for this attempt': 'Waktu pengerjaan sudah habis.',
   'attempt is already submitted': 'Tryout ini sudah dikumpulkan.',
   'tryout has no questions yet': 'Tryout ini belum memiliki soal.',
+  'You do not have access to this page.': 'Kamu tidak punya akses ke halaman ini.',
+  'This course already has orders. Set it to draft to hide it instead.': 'Kursus ini sudah pernah dipesan, jadi tidak bisa dihapus. Ubah statusnya ke draf untuk menyembunyikannya.',
+  'Course content could not be removed right now. Please try again later.': 'Materi kursus belum bisa dihapus sekarang. Coba lagi beberapa saat lagi.',
+  'tryout already has attempts; its questions can no longer be changed': 'Tryout ini sudah dikerjakan siswa, jadi soal dan kuncinya dikunci agar nilai tetap adil.',
+  'tryout already has attempts and cannot be deleted': 'Tryout ini sudah dikerjakan siswa, jadi tidak bisa dihapus.',
+  'This promo has been used. Deactivate it instead.': 'Promo ini sudah dipakai, jadi tidak bisa dihapus. Nonaktifkan saja.',
+  'You cannot change your own role.': 'Kamu tidak bisa mengubah peranmu sendiri.',
+  'The correct option must be one of the given options.': 'Kunci jawaban harus salah satu pilihan yang ada.',
+  'The usage limit cannot be lower than the number of times it was already used.': 'Batas pemakaian tidak boleh lebih kecil dari jumlah yang sudah terpakai.',
 };
 
-const FIELD_ID = { name: 'Nama', email: 'Email', password: 'Kata sandi', otp: 'Kode OTP', promo_code: 'Kode promo' };
+const FIELD_ID = {
+  name: 'Nama', email: 'Email', password: 'Kata sandi', otp: 'Kode OTP', promo_code: 'Kode promo',
+  title: 'Judul', description: 'Deskripsi', price: 'Harga', thumbnail_url: 'URL gambar', status: 'Status',
+  instructor_id: 'Pengajar', type: 'Jenis', url: 'Tautan', duration_minutes: 'Durasi', body: 'Pertanyaan',
+  options: 'Pilihan jawaban', correct_option: 'Kunci jawaban', explanation: 'Pembahasan', code: 'Kode promo',
+  value: 'Nilai potongan', max_uses: 'Batas pemakaian', expires_at: 'Tanggal berakhir', from: 'Tanggal mulai',
+  to: 'Tanggal akhir', role: 'Peran',
+};
+const fieldLabel = (field) => FIELD_ID[field] || FIELD_ID[String(field).split('.')[0]] || 'Isian';
 
 /** Turns Laravel validation messages into short Indonesian sentences. */
 function translateValidation(field, message) {
   if (MESSAGES_ID[message]) return MESSAGES_ID[message];
-  const label = FIELD_ID[field] || 'Isian';
-  if (/already been taken/i.test(message)) return `${label} sudah terdaftar. Silakan masuk.`;
+  const label = fieldLabel(field);
+  if (/already been taken/i.test(message)) return field === 'email' ? `${label} sudah terdaftar. Silakan masuk.` : `${label} sudah dipakai.`;
   if (/valid email/i.test(message)) return 'Format email belum benar.';
+  if (/valid URL/i.test(message)) return `${label} harus diawali http:// atau https://.`;
+  if (/must be at least (\d+) items/i.test(message)) return `${label} minimal ${message.match(/at least (\d+)/i)[1]}.`;
+  if (/must not have more than (\d+) items/i.test(message)) return `${label} maksimal ${message.match(/more than (\d+)/i)[1]}.`;
+  if (/field must be at least (\d+)\.?$/i.test(message)) return `${label} minimal ${message.match(/at least (\d+)/i)[1]}.`;
+  if (/must not be greater than (\d+)\.?$/i.test(message)) return `${label} maksimal ${message.match(/greater than (\d+)/i)[1]}.`;
   if (/at least (\d+)/i.test(message)) return `${label} minimal ${message.match(/at least (\d+)/i)[1]} karakter.`;
   if (/required/i.test(message)) return `${label} wajib diisi.`;
+  if (/after or equal/i.test(message)) return `${label} tidak boleh sebelum tanggal mulai.`;
   return `${label} belum benar.`;
 }
 
@@ -300,6 +329,11 @@ const THUMBS = [
 const thumbFor = (id) => THUMBS[(Number(id) - 1 + THUMBS.length) % THUMBS.length];
 
 function courseThumb(course, size = 'h-36') {
+  const image = safeUrl(course.thumbnail_url);
+  if (image) {
+    return `<div class="${size} overflow-hidden bg-brand-50" aria-hidden="true">
+      <img src="${esc(image)}" alt="" loading="lazy" class="h-full w-full object-cover"></div>`;
+  }
   return `<div class="graph relative flex ${size} items-end overflow-hidden bg-gradient-to-br ${thumbFor(course.id)} p-5" aria-hidden="true">
     <span class="absolute -right-2 -top-6 text-[120px] font-extrabold leading-none text-white/10">${esc(course.title.charAt(0))}</span>
     <span class="flex h-11 w-11 items-center justify-center rounded-full border-2 border-white/70 text-lg font-bold text-white">${esc(course.title.charAt(0))}</span>
@@ -316,6 +350,68 @@ async function ownedCourseIds() {
     return new Set();
   }
 }
+
+// ---------- roles and admin helpers ----------
+
+const ROLE_ID = { student: 'Siswa', instructor: 'Pengajar', admin: 'Admin' };
+const userRole = () => (session.user && session.user.role) || 'student';
+const isStaff = () => ['admin', 'instructor'].includes(userRole());
+const isAdmin = () => userRole() === 'admin';
+
+/** Asks for confirmation in a modal dialog. Resolves true when the user confirms. */
+function confirmDialog({ title, text, confirmLabel = 'Hapus', danger = true }) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('aria-labelledby', 'confirm-dialog-title');
+    dialog.className = 'w-[calc(100%-2rem)] max-w-md rounded-card border border-line bg-white p-0 text-ink shadow-card';
+    dialog.innerHTML = `
+      <form method="dialog" class="p-6">
+        <span class="flex h-11 w-11 items-center justify-center rounded-full ${danger ? 'bg-danger-50 text-danger-600' : 'bg-amber-50 text-amber-700'}">${ICON.alert(22)}</span>
+        <h2 id="confirm-dialog-title" class="mt-4 text-lg font-bold">${esc(title)}</h2>
+        <p class="mt-1 text-[15px] leading-relaxed text-muted">${esc(text)}</p>
+        <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button value="cancel" class="${BTN_SECONDARY}">Batal</button>
+          <button value="ok" class="${danger ? BTN_DANGER : BTN_PRIMARY}">${esc(confirmLabel)}</button>
+        </div>
+      </form>`;
+    document.body.appendChild(dialog);
+    dialog.addEventListener('close', () => {
+      resolve(dialog.returnValue === 'ok');
+      dialog.remove();
+    });
+    dialog.showModal();
+    $('button[value="cancel"]', dialog).focus();
+  });
+}
+
+/** Reads a form into an object; empty strings become null. */
+function formValues(form) {
+  const out = {};
+  new FormData(form).forEach((value, key) => {
+    const text = typeof value === 'string' ? value.trim() : value;
+    out[key] = text === '' ? null : text;
+  });
+  return out;
+}
+
+/** Shows an API error on a form: marks invalid fields and puts the message in [data-form-error]. */
+function showApiFormError(form, error) {
+  $$('[aria-invalid="true"]', form).forEach((el) => el.removeAttribute('aria-invalid'));
+  const fields = (error && error.data && error.data.errors) || {};
+  Object.keys(fields).forEach((name) => {
+    const el = form.elements[name] || form.elements[name.split('.')[0]];
+    if (el && el.setAttribute) el.setAttribute('aria-invalid', 'true');
+  });
+  const box = $('[data-form-error]', form);
+  if (box) box.innerHTML = notice((error && error.message) || 'Terjadi kesalahan. Coba lagi.', 'danger');
+  else toast((error && error.message) || 'Terjadi kesalahan. Coba lagi.', 'error');
+}
+
+const clearFormError = (form) => {
+  const box = $('[data-form-error]', form);
+  if (box) box.innerHTML = '';
+  $$('[aria-invalid="true"]', form).forEach((el) => el.removeAttribute('aria-invalid'));
+};
 
 document.addEventListener('click', (event) => {
   const retry = event.target.closest('[data-retry]');
