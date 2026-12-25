@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Course;
-use App\Models\Order;
 use App\Services\ContentServiceClient;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -39,12 +38,7 @@ class CourseController extends Controller
      */
     private function fromContentService(Request $request, Course $course, callable $fetch): JsonResponse
     {
-        $enrolled = Order::where('user_id', $request->user()->id)
-            ->where('course_id', $course->id)
-            ->where('status', Order::PAID)
-            ->exists();
-
-        if (! $enrolled) {
+        if (! $request->user()->hasPaidFor($course->id)) {
             return response()->json(['message' => 'Enroll in this course to access its content.'], 403);
         }
 

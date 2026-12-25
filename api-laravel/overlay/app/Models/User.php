@@ -22,4 +22,13 @@ class User extends Authenticatable
             'password' => 'hashed',
         ];
     }
+
+    /** Course content (materials, tryouts) is only for students with a paid order. */
+    public function hasPaidFor(int $courseId): bool
+    {
+        return Order::where('user_id', $this->id)
+            ->where('course_id', $courseId)
+            ->where('status', Order::PAID)
+            ->exists();
+    }
 }

@@ -5,6 +5,7 @@ use App\Http\Controllers\CourseController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PaymentWebhookController;
 use App\Http\Controllers\PromoController;
+use App\Http\Controllers\TryoutController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth')->group(function () {
@@ -28,6 +29,15 @@ Route::post('payments/midtrans/notification', [PaymentWebhookController::class, 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('courses/{course}/materials', [CourseController::class, 'materials']);
     Route::get('courses/{course}/tryouts', [CourseController::class, 'tryouts']);
+
+    // Taking a tryout (only for students who paid for the tryout's course).
+    Route::middleware('throttle:120,1')->group(function () {
+        Route::post('tryouts/{tryout}/start', [TryoutController::class, 'start'])->whereNumber('tryout');
+        Route::get('tryouts/{tryout}/leaderboard', [TryoutController::class, 'leaderboard'])->whereNumber('tryout');
+        Route::get('attempts/{attempt}', [TryoutController::class, 'show'])->whereNumber('attempt');
+        Route::put('attempts/{attempt}/answers', [TryoutController::class, 'answer'])->whereNumber('attempt');
+        Route::post('attempts/{attempt}/submit', [TryoutController::class, 'submit'])->whereNumber('attempt');
+    });
 
     Route::post('promos/validate', [PromoController::class, 'validateCode']);
 
