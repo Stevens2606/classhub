@@ -1,6 +1,6 @@
 'use strict';
 
-/* Course list, course detail and order history. */
+/* Course list and course detail. The order history lives in orders.js. */
 
 // ---------- course list ----------
 
@@ -188,70 +188,4 @@ async function viewCourse(id) {
       </aside>
     </div>`, { title: course.title });
   focusHeading();
-}
-
-// ---------- orders ----------
-
-function orderAction(o) {
-  const courseId = o.course ? o.course.id : '';
-  if (o.status === 'paid') return `<a href="#/learn/${courseId}" class="${LINK}">Buka kursus</a>`;
-  if (o.status !== 'pending') return '';
-  const payUrl = safeUrl(o.redirect_url);
-  return payUrl
-    ? `<a href="${esc(payUrl)}" target="_blank" rel="noopener noreferrer" class="${LINK}">Bayar sekarang</a>`
-    : `<button type="button" data-simulate="${esc(o.order_code)}" class="${LINK}">Simulasikan pembayaran</button>`;
-}
-
-async function viewOrders() {
-  if (!requireAuth('#/orders')) return;
-  const heading = '<h1 class="text-3xl font-extrabold tracking-tight">Pesanan saya</h1><p class="mt-2 text-muted">Riwayat pembelian kursus dan status pembayarannya.</p>';
-  setView(`${heading}<div class="mt-8 ${CARD} divide-y divide-line" aria-busy="true">${
-    `<div class="flex items-center gap-4 p-5">${bone('h-10 w-10 !rounded-full')}<div class="flex-1 space-y-2">${bone('h-4 w-1/3')}${bone('h-3 w-1/4')}</div>${bone('h-6 w-20')}</div>`.repeat(3)}</div>`, { title: 'Pesanan saya' });
-
-  let orders;
-  try {
-    ({ data: orders } = await api('/orders'));
-  } catch (e) {
-    if (e.status === 401) return requireAuth('#/orders');
-    setView(`${heading}<div class="mt-8">${errorState(e)}</div>`);
-    return;
-  }
-
-  if (!orders.length) {
-    setView(`${heading}<div class="mt-8 ${CARD}">${stateBlock({
-      icon: ICON.receipt(28),
-      title: 'Belum ada pesanan',
-      text: 'Kursus yang kamu beli akan muncul di sini.',
-      action: `<a href="#/courses" class="${BTN_PRIMARY}">Lihat kursus</a>`,
-    })}</div>`, { title: 'Pesanan saya' });
-    return;
-  }
-
-  const rows = orders.map((o) => `
-    <li class="grid gap-3 p-5 sm:grid-cols-[1fr_auto_auto_9rem] sm:items-center sm:gap-6">
-      <div class="min-w-0">
-        <p class="truncate font-bold">${esc(o.course ? o.course.title : 'Kursus')}</p>
-        <p class="mt-0.5 text-sm text-muted">Kode pesanan <span class="font-semibold text-ink">${esc(o.order_code)}</span></p>
-      </div>
-      <p class="font-extrabold tabular sm:text-right">${money(o.gross_amount)}</p>
-      <div>${statusBadge(o.status)}</div>
-      <div class="text-sm sm:text-right">${orderAction(o)}</div>
-    </li>`).join('');
-
-  setView(`${heading}<ul class="mt-8 ${CARD} divide-y divide-line">${rows}</ul>`, { title: 'Pesanan saya' });
-  focusHeading();
-
-  $$('[data-simulate]').forEach((btn) =>
-    btn.addEventListener('click', async () => {
-      const done = busy(btn, 'Memproses...');
-      try {
-        await api(`/dev/orders/${encodeURIComponent(btn.dataset.simulate)}/simulate-paid`, { method: 'POST' });
-        toast('Pembayaran berhasil dikonfirmasi.', 'success');
-        viewOrders();
-      } catch (e) {
-        done();
-        toast(e.status === 404 ? 'Simulasi pembayaran hanya tersedia di mode lokal.' : e.message, 'error');
-      }
-    })
-  );
 }

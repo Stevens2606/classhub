@@ -118,6 +118,8 @@ const MESSAGES_ID = {
   'Please verify your email with the OTP code first.': 'Verifikasi email kamu dengan kode OTP terlebih dahulu.',
   'The code is invalid or has expired.': 'Kode salah atau sudah kedaluwarsa. Minta kode baru bila perlu.',
   'You are already enrolled in this course.': 'Kamu sudah memiliki kursus ini.',
+  'You already have an order for this course that is waiting for payment.': 'Kamu masih punya pesanan untuk kursus ini yang menunggu pembayaran. Selesaikan atau batalkan dulu pesanan itu.',
+  'Only an order that is waiting for payment can be cancelled.': 'Pesanan ini sudah tidak menunggu pembayaran, jadi tidak bisa dibatalkan.',
   'The payment service is unavailable. Please try again.': 'Layanan pembayaran sedang tidak tersedia. Coba lagi sebentar lagi.',
   'This promo code is invalid or no longer available.': 'Kode promo tidak valid atau sudah tidak berlaku.',
   'Enroll in this course to access its content.': 'Beli kursus ini untuk membuka materi dan tryout.',
@@ -315,6 +317,9 @@ function statusBadge(status) {
     paid: ['Lunas', 'bg-brand-50 text-brand-700 ring-brand-200'],
     pending: ['Menunggu pembayaran', 'bg-amber-50 text-amber-800 ring-amber-200'],
     failed: ['Gagal', 'bg-danger-50 text-danger-700 ring-danger-200'],
+    expired: ['Kedaluwarsa', 'bg-paper text-muted ring-line'],
+    cancelled: ['Dibatalkan', 'bg-paper text-muted ring-line'],
+    refunded: ['Dana dikembalikan', 'bg-paper text-ink ring-line'],
   };
   const [label, style] = map[status] || [status, 'bg-paper text-muted ring-line'];
   return `<span class="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${style}">${esc(label)}</span>`;

@@ -36,7 +36,9 @@ async function viewAdminReports(params) {
   }
 
   const s = report.orders_by_status;
-  const totalOrders = s.pending + s.paid + s.failed;
+  const REPORT_STATUSES = ['paid', 'pending', 'expired', 'cancelled', 'failed', 'refunded'];
+  const BAR = { paid: 'bg-brand-600', pending: 'bg-amber-400', failed: 'bg-danger-600' };
+  const totalOrders = REPORT_STATUSES.reduce((sum, key) => sum + (s[key] || 0), 0);
   const tile = (label, value, hint) => `
     <div class="${CARD} p-5">
       <p class="text-sm font-semibold text-muted">${label}</p>
@@ -49,7 +51,7 @@ async function viewAdminReports(params) {
     return `
       <li class="flex items-center gap-3">
         <span class="w-44 shrink-0">${statusBadge(status)}</span>
-        <span class="h-2.5 flex-1 overflow-hidden rounded-full bg-paper"><span class="block h-full rounded-full ${status === 'paid' ? 'bg-brand-600' : status === 'pending' ? 'bg-amber-400' : 'bg-danger-600'}" style="width:${share}%"></span></span>
+        <span class="h-2.5 flex-1 overflow-hidden rounded-full bg-paper"><span class="block h-full rounded-full ${BAR[status] || 'bg-muted/50'}" style="width:${share}%"></span></span>
         <span class="w-16 text-right font-semibold tabular">${esc(count)}</span>
       </li>`;
   };
@@ -80,7 +82,7 @@ async function viewAdminReports(params) {
       <section class="${CARD} p-5" aria-labelledby="status-title">
         <h2 id="status-title" class="font-bold">Pesanan per status</h2>
         <p class="mt-0.5 text-sm text-muted">${esc(totalOrders)} pesanan dibuat pada periode ini.</p>
-        <ul class="mt-5 space-y-4">${statusRow('paid', s.paid)}${statusRow('pending', s.pending)}${statusRow('failed', s.failed)}</ul>
+        <ul class="mt-5 space-y-4">${REPORT_STATUSES.map((key) => statusRow(key, s[key] || 0)).join('')}</ul>
       </section>
       <section class="${CARD} min-w-0 overflow-hidden" aria-labelledby="top-title">
         <h2 id="top-title" class="px-5 pt-5 font-bold">Kursus terlaris</h2>

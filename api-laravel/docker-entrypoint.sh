@@ -24,7 +24,7 @@ set_env() {
 }
 for name in APP_ENV APP_DEBUG DB_CONNECTION DB_HOST DB_PORT DB_DATABASE DB_USERNAME DB_PASSWORD \
             MAIL_MAILER MAIL_HOST MAIL_PORT MAIL_FROM_ADDRESS \
-            CONTENT_SERVICE_URL CONTENT_SERVICE_KEY MIDTRANS_SERVER_KEY; do
+            CONTENT_SERVICE_URL CONTENT_SERVICE_KEY MIDTRANS_SERVER_KEY MIDTRANS_API_URL; do
   value="$(printenv "$name" || true)"
   if [ -n "$value" ]; then
     set_env "$name" "$value"
@@ -34,6 +34,9 @@ done
 echo ">> Running migrations and seeding demo data..."
 php artisan migrate --force
 php artisan db:seed --force
+
+# Runs scheduled jobs (expiring unpaid orders) in the background next to the web server.
+php artisan schedule:work &
 
 echo ">> API ready on http://localhost:8000"
 exec php artisan serve --host=0.0.0.0 --port=8000 --no-reload

@@ -45,6 +45,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('orders', [OrderController::class, 'index']);
     Route::post('orders', [OrderController::class, 'store']);
     Route::get('orders/{order:order_code}', [OrderController::class, 'show']);
+    Route::post('orders/{order:order_code}/cancel', [OrderController::class, 'cancel'])->middleware('throttle:20,1');
 
     // Admin and instructor panel. Instructors only reach their own courses (CoursePolicy).
     Route::prefix('admin')->middleware(['role:admin,instructor', 'throttle:120,1'])->group(function () {

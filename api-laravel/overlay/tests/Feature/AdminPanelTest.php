@@ -94,7 +94,7 @@ class AdminPanelTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.revenue', 480000)
             ->assertJsonPath('data.paid_orders', 3)
-            ->assertJsonPath('data.orders_by_status', ['pending' => 1, 'paid' => 3, 'failed' => 1])
+            ->assertJsonPath('data.orders_by_status', ['pending' => 1, 'paid' => 3, 'failed' => 1, 'expired' => 0, 'cancelled' => 0, 'refunded' => 0])
             ->assertJsonPath('data.top_courses.0.title', 'Laravel Dasar')
             ->assertJsonPath('data.top_courses.0.orders', 2)
             ->assertJsonPath('data.top_courses.0.revenue', 380000)

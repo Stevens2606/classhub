@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Models\Course;
 use App\Models\Order;
 use App\Models\User;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Thin client for the Midtrans Snap API (sandbox by default).
@@ -44,6 +46,12 @@ class MidtransService
                     'first_name' => $user->name,
                     'email' => $user->email,
                 ],
+                // The payment page closes when our own payment window does.
+                'expiry' => [
+                    'start_time' => $order->created_at->format('Y-m-d H:i:s O'),
+                    'unit' => 'hour',
+                    'duration' => Order::PAYMENT_WINDOW_HOURS,
+                ],
             ])
             ->throw();
 
@@ -51,6 +59,31 @@ class MidtransService
             'token' => $response->json('token'),
             'redirect_url' => $response->json('redirect_url'),
         ];
+    }
+
+    /**
+     * Asks Midtrans to cancel the transaction, so the student cannot pay a cancelled order.
+     * Best effort: 404 means the student never picked a payment method, so there is nothing to
+     * cancel; other failures are logged. If a payment still gets through, the notification
+     * marks the order paid anyway (see OrderLifecycle).
+     */
+    public function cancel(Order $order): void
+    {
+        if (! $this->isConfigured()) {
+            return;
+        }
+        try {
+            $response = Http::withBasicAuth((string) config('classhub.midtrans.server_key'), '')
+                ->acceptJson()
+                ->timeout(10)
+                ->post(rtrim((string) config('classhub.midtrans.api_url'), '/').'/v2/'.rawurlencode($order->order_code).'/cancel');
+            $code = (string) $response->json('status_code', $response->status());
+            if ($response->failed() || ! in_array($code, ['200', '404', '412'], true)) {
+                Log::warning("Midtrans cancel of {$order->order_code} answered {$code}.");
+            }
+        } catch (ConnectionException $e) {
+            Log::warning("Midtrans cancel of {$order->order_code} failed: ".$e->getMessage());
+        }
     }
 
     /** Verifies the signature Midtrans puts on every payment notification. */

@@ -110,14 +110,108 @@ class PaymentWebhookTest extends TestCase
         $this->assertSame(Order::PAID, $order->fresh()->status);
     }
 
-    public function test_an_expired_payment_marks_the_order_failed(): void
+    public static function pendingOutcomes(): array
+    {
+        return [
+            'settlement' => ['settlement', null, Order::PAID],
+            'capture accepted' => ['capture', 'accept', Order::PAID],
+            'capture without fraud status' => ['capture', null, Order::PAID],
+            'capture under review' => ['capture', 'challenge', Order::PENDING],
+            'pending' => ['pending', null, Order::PENDING],
+            'expire' => ['expire', null, Order::EXPIRED],
+            'cancel' => ['cancel', null, Order::CANCELLED],
+            'deny' => ['deny', null, Order::FAILED],
+            'failure' => ['failure', null, Order::FAILED],
+            'refund of an unpaid order' => ['refund', null, Order::PENDING],
+            'unknown status' => ['authorize', null, Order::PENDING],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('pendingOutcomes')]
+    public function test_each_midtrans_status_moves_a_pending_order(string $transaction, ?string $fraud, string $expected): void
     {
         $order = $this->pendingOrder();
 
-        $this->postJson('/api/payments/midtrans/notification', $this->notification($order, ['transaction_status' => 'expire']))
-            ->assertOk();
+        $this->postJson('/api/payments/midtrans/notification', $this->notification($order, array_filter([
+            'transaction_status' => $transaction, 'fraud_status' => $fraud,
+        ])))->assertOk();
 
-        $this->assertSame(Order::FAILED, $order->fresh()->status);
+        $this->assertSame($expected, $order->fresh()->status);
+        // Every accepted notification is kept, whether it changed the status or not.
+        $this->assertDatabaseHas('order_status_histories', [
+            'order_id' => $order->id, 'source' => 'midtrans', 'transaction_status' => $transaction,
+            'from_status' => 'pending', 'to_status' => $expected,
+        ]);
+    }
+
+    public function test_a_refund_takes_the_course_away(): void
+    {
+        $order = $this->pendingOrder();
+        $this->postJson('/api/payments/midtrans/notification', $this->notification($order))->assertOk();
+        $this->assertTrue(User::find($order->user_id)->hasPaidFor($order->course_id));
+
+        $this->postJson('/api/payments/midtrans/notification', $this->notification($order, ['transaction_status' => 'partial_refund']))->assertOk();
+        $this->assertSame(Order::PAID, $order->fresh()->status);
+
+        $this->postJson('/api/payments/midtrans/notification', $this->notification($order, ['transaction_status' => 'refund']))->assertOk();
+        $this->assertSame(Order::REFUNDED, $order->fresh()->status);
+        $this->assertFalse(User::find($order->user_id)->hasPaidFor($order->course_id));
+    }
+
+    public function test_a_cancel_after_a_card_capture_is_treated_as_a_refund(): void
+    {
+        $order = $this->pendingOrder();
+        $this->postJson('/api/payments/midtrans/notification', $this->notification($order, ['transaction_status' => 'capture', 'fraud_status' => 'accept']))->assertOk();
+
+        $this->postJson('/api/payments/midtrans/notification', $this->notification($order, ['transaction_status' => 'cancel']))->assertOk();
+
+        $this->assertSame(Order::REFUNDED, $order->fresh()->status);
+        $this->assertFalse(User::find($order->user_id)->hasPaidFor($order->course_id));
+    }
+
+    public function test_a_late_payment_for_a_course_paid_again_meanwhile_is_flagged_for_refund(): void
+    {
+        $late = $this->pendingOrder();
+        $late->update(['status' => Order::CANCELLED]);
+        $this->order(User::find($late->user_id), $late->course, Order::PAID);
+        \Illuminate\Support\Facades\Log::spy();
+
+        $this->postJson('/api/payments/midtrans/notification', $this->notification($late))->assertOk();
+
+        $this->assertSame(Order::PAID, $late->fresh()->status);
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message) => str_contains($message, 'Duplicate payment') && str_contains($message, $late->order_code));
+    }
+
+    public function test_expire_and_cancel_give_the_promo_use_back(): void
+    {
+        foreach (['expire', 'cancel', 'deny'] as $transaction) {
+            $promo = $this->promo('P'.strtoupper($transaction), 'fixed', 15000, ['used_count' => 1]);
+            $order = $this->pendingOrder();
+            $order->update(['promo_id' => $promo->id]);
+
+            $this->postJson('/api/payments/midtrans/notification', $this->notification($order, ['transaction_status' => $transaction]))->assertOk();
+            $this->postJson('/api/payments/midtrans/notification', $this->notification($order, ['transaction_status' => $transaction]))->assertOk();
+
+            $this->assertSame(0, $promo->fresh()->used_count, "{$transaction} must return the promo use exactly once");
+        }
+    }
+
+    public function test_a_payment_that_arrives_after_the_order_expired_still_counts(): void
+    {
+        $promo = $this->promo('TELAT', 'fixed', 15000, ['used_count' => 1]);
+        $order = $this->pendingOrder();
+        $order->update(['promo_id' => $promo->id]);
+
+        $this->postJson('/api/payments/midtrans/notification', $this->notification($order, ['transaction_status' => 'expire']))->assertOk();
+        $this->assertSame(0, $promo->fresh()->used_count);
+
+        $this->postJson('/api/payments/midtrans/notification', $this->notification($order))->assertOk();
+
+        $this->assertSame(Order::PAID, $order->fresh()->status);
+        $this->assertSame(1, $promo->fresh()->used_count, 'the promo use is taken again');
+        // (pendingOrder() inserts the order directly, so there is no checkout entry here.)
+        $this->assertSame(['expired', 'paid'], $order->histories()->pluck('to_status')->all());
     }
 
     public function test_a_paid_order_is_never_downgraded(): void

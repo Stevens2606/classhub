@@ -48,11 +48,8 @@ class ReportController extends Controller
             'to' => $to->toDateString(),
             'revenue' => (int) (clone $paid)->sum('gross_amount'),
             'paid_orders' => (clone $paid)->count(),
-            'orders_by_status' => [
-                Order::PENDING => (int) ($statusCounts[Order::PENDING] ?? 0),
-                Order::PAID => (int) ($statusCounts[Order::PAID] ?? 0),
-                Order::FAILED => (int) ($statusCounts[Order::FAILED] ?? 0),
-            ],
+            'orders_by_status' => collect(Order::STATUSES)
+                ->mapWithKeys(fn (string $status) => [$status => (int) ($statusCounts[$status] ?? 0)]),
             'top_courses' => $top->map(fn ($row) => [
                 'course_id' => (int) $row->course_id,
                 'title' => $titles[$row->course_id] ?? null,

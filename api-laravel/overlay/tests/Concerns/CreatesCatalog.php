@@ -29,11 +29,11 @@ trait CreatesCatalog
         ], $attributes));
     }
 
-    protected function order(User $user, Course $course, string $status = Order::PENDING, ?int $amount = null): Order
+    protected function order(User $user, Course $course, string $status = Order::PENDING, ?int $amount = null, array $attributes = []): Order
     {
         $amount ??= $course->price;
 
-        return Order::create([
+        return Order::create($attributes + [
             'order_code' => 'CH-'.Str::upper(Str::random(10)),
             'user_id' => $user->id,
             'course_id' => $course->id,
@@ -42,6 +42,7 @@ trait CreatesCatalog
             'gross_amount' => $amount,
             'status' => $status,
             'paid_at' => $status === Order::PAID ? now() : null,
+            'expires_at' => $status === Order::PENDING ? now()->addHours(Order::PAYMENT_WINDOW_HOURS) : null,
         ]);
     }
 }

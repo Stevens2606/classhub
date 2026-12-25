@@ -12,6 +12,8 @@ return [
     'midtrans' => [
         'server_key' => env('MIDTRANS_SERVER_KEY'),
         'snap_url' => env('MIDTRANS_SNAP_URL', 'https://app.sandbox.midtrans.com/snap/v1/transactions'),
+        // Core API, used to cancel a transaction when the student cancels the order.
+        'api_url' => env('MIDTRANS_API_URL', 'https://api.sandbox.midtrans.com'),
     ],
 
     'otp' => [

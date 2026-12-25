@@ -117,7 +117,9 @@ async function viewCheckout(id) {
       $$('#promo-form input, #promo-form button').forEach((el) => (el.disabled = true));
       showOrderResult(order, course.id);
     } catch (e) {
-      $('#order-result').innerHTML = notice(e.message, 'danger');
+      const pending = e.status === 409 && e.data && e.data.order_code;
+      $('#order-result').innerHTML = notice(e.message, pending ? 'warning' : 'danger')
+        + (pending ? `<a href="#/orders" class="${BTN_SECONDARY} w-full">Lihat pesanan saya</a>` : '');
       done();
     }
   });
@@ -165,7 +167,7 @@ function showOrderResult(order, courseId) {
         toast('Pembayaran berhasil dikonfirmasi.', 'success');
         showOrderResult(data, courseId);
       } else {
-        toast(data.status === 'failed' ? 'Pembayaran gagal atau kedaluwarsa.' : 'Pembayaran belum kami terima.');
+        toast(data.status === 'pending' ? 'Pembayaran belum kami terima.' : 'Pesanan ini sudah tidak bisa dibayar. Cek detailnya di Pesanan saya.');
         done();
       }
     } catch (e) {
