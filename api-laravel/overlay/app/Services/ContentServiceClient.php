@@ -62,6 +62,67 @@ class ContentServiceClient
         return $this->request()->get("/tryouts/{$tryoutId}/leaderboard")->throw()->json('data', []);
     }
 
+    // ---------- content management (admin and instructor panel) ----------
+
+    public function createMaterial(int $courseId, array $material): array
+    {
+        return $this->request()->post('/materials', ['course_id' => $courseId] + $material)->throw()->json('data', []);
+    }
+
+    /** The content service refuses (404) a material that belongs to another course. */
+    public function updateMaterial(int $courseId, int $materialId, array $material): array
+    {
+        return $this->request()->put("/materials/{$materialId}", ['course_id' => $courseId] + $material)->throw()->json('data', []);
+    }
+
+    public function deleteMaterial(int $courseId, int $materialId): void
+    {
+        $this->request()->delete("/materials/{$materialId}?course_id={$courseId}")->throw();
+    }
+
+    /** Removes all materials and tryouts of a course at once; 409 if a tryout was taken. */
+    public function deleteCourseContent(int $courseId): void
+    {
+        $this->request()->delete("/courses/{$courseId}/content")->throw();
+    }
+
+    public function createTryout(int $courseId, array $tryout): array
+    {
+        return $this->request()->post('/tryouts', ['course_id' => $courseId, 'question_count' => 0] + $tryout)->throw()->json('data', []);
+    }
+
+    public function updateTryout(int $courseId, int $tryoutId, array $tryout): array
+    {
+        return $this->request()->put("/tryouts/{$tryoutId}", ['course_id' => $courseId] + $tryout)->throw()->json('data', []);
+    }
+
+    /** Answers 409 when a student has already taken the tryout. */
+    public function deleteTryout(int $courseId, int $tryoutId): void
+    {
+        $this->request()->delete("/tryouts/{$tryoutId}?course_id={$courseId}")->throw();
+    }
+
+    /** Questions WITH answer keys: only for the course's instructor or an admin. */
+    public function questions(int $tryoutId): array
+    {
+        return $this->request()->get("/tryouts/{$tryoutId}/questions")->throw()->json('data', []);
+    }
+
+    public function createQuestion(int $tryoutId, array $question): array
+    {
+        return $this->request()->post("/tryouts/{$tryoutId}/questions", $question)->throw()->json('data', []);
+    }
+
+    public function updateQuestion(int $tryoutId, int $questionId, array $question): array
+    {
+        return $this->request()->put("/tryouts/{$tryoutId}/questions/{$questionId}", $question)->throw()->json('data', []);
+    }
+
+    public function deleteQuestion(int $tryoutId, int $questionId): void
+    {
+        $this->request()->delete("/tryouts/{$tryoutId}/questions/{$questionId}")->throw();
+    }
+
     private function request(): PendingRequest
     {
         return Http::withHeaders(['X-Internal-Key' => (string) config('classhub.content_service.key')])

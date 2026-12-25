@@ -42,7 +42,7 @@ class OrderController extends Controller
         ]);
 
         $user = $request->user();
-        $course = Course::where('is_active', true)->findOrFail($data['course_id']);
+        $course = Course::published()->findOrFail($data['course_id']);
 
         $alreadyPaid = Order::where('user_id', $user->id)
             ->where('course_id', $course->id)

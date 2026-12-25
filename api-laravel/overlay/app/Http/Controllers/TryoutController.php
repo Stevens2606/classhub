@@ -2,13 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\HandlesContentService;
 use App\Models\User;
 use App\Services\ContentServiceClient;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Taking a tryout. The Go content service stores attempts and grades them; this controller decides
@@ -17,8 +15,7 @@ use Illuminate\Support\Facades\Log;
  */
 class TryoutController extends Controller
 {
-    /** Content service errors that are the client's fault and can be shown as they are. */
-    private const PASS_THROUGH_STATUSES = [404, 409, 422];
+    use HandlesContentService;
 
     public function __construct(private readonly ContentServiceClient $content)
     {
@@ -104,32 +101,9 @@ class TryoutController extends Controller
         return $next($attempt);
     }
 
-    /** Turns content service failures into responses: its 4xx are passed on, an outage is a 503. */
     private function guard(callable $action): JsonResponse
     {
-        try {
-            return $action();
-        } catch (RequestException $e) {
-            $status = $e->response->status();
-            if (in_array($status, self::PASS_THROUGH_STATUSES, true)) {
-                $message = $status === 404 ? 'Not found.' : (string) $e->response->json('error', 'Request rejected.');
-
-                return response()->json(['message' => $message], $status);
-            }
-
-            return $this->unavailable($e);
-        } catch (ConnectionException $e) {
-            return $this->unavailable($e);
-        }
-    }
-
-    private function unavailable(\Throwable $e): JsonResponse
-    {
-        Log::warning('Content service unavailable: '.$e->getMessage());
-
-        return response()->json([
-            'message' => 'Tryouts are temporarily unavailable. Please try again later.',
-        ], 503);
+        return $this->guardContent($action, 'Tryouts are temporarily unavailable. Please try again later.');
     }
 
     private function notEnrolled(): JsonResponse

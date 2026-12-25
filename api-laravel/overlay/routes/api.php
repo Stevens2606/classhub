@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CourseController;
 use App\Http\Controllers\OrderController;
@@ -44,6 +45,44 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('orders', [OrderController::class, 'index']);
     Route::post('orders', [OrderController::class, 'store']);
     Route::get('orders/{order:order_code}', [OrderController::class, 'show']);
+
+    // Admin and instructor panel. Instructors only reach their own courses (CoursePolicy).
+    Route::prefix('admin')->middleware(['role:admin,instructor', 'throttle:120,1'])->group(function () {
+        Route::get('courses', [Admin\CourseController::class, 'index']);
+        Route::post('courses', [Admin\CourseController::class, 'store']);
+        Route::get('courses/{course}', [Admin\CourseController::class, 'show']);
+        Route::put('courses/{course}', [Admin\CourseController::class, 'update']);
+        Route::delete('courses/{course}', [Admin\CourseController::class, 'destroy']);
+
+        Route::controller(Admin\ContentController::class)->prefix('courses/{course}')->group(function () {
+            Route::get('materials', 'materials');
+            Route::post('materials', 'storeMaterial');
+            Route::put('materials/{material}', 'updateMaterial')->whereNumber('material');
+            Route::delete('materials/{material}', 'destroyMaterial')->whereNumber('material');
+
+            Route::get('tryouts', 'tryouts');
+            Route::post('tryouts', 'storeTryout');
+            Route::put('tryouts/{tryout}', 'updateTryout')->whereNumber('tryout');
+            Route::delete('tryouts/{tryout}', 'destroyTryout')->whereNumber('tryout');
+
+            Route::get('tryouts/{tryout}/questions', 'questions')->whereNumber('tryout');
+            Route::post('tryouts/{tryout}/questions', 'storeQuestion')->whereNumber('tryout');
+            Route::put('tryouts/{tryout}/questions/{question}', 'updateQuestion')->whereNumber(['tryout', 'question']);
+            Route::delete('tryouts/{tryout}/questions/{question}', 'destroyQuestion')->whereNumber(['tryout', 'question']);
+        });
+
+        Route::middleware('role:admin')->group(function () {
+            Route::get('promos', [Admin\PromoController::class, 'index']);
+            Route::post('promos', [Admin\PromoController::class, 'store']);
+            Route::put('promos/{promo}', [Admin\PromoController::class, 'update']);
+            Route::delete('promos/{promo}', [Admin\PromoController::class, 'destroy']);
+
+            Route::get('reports/sales', [Admin\ReportController::class, 'sales']);
+
+            Route::get('users', [Admin\UserController::class, 'index']);
+            Route::put('users/{user}/role', [Admin\UserController::class, 'updateRole']);
+        });
+    });
 
     if (app()->environment('local')) {
         Route::post('dev/orders/{order:order_code}/simulate-paid', [OrderController::class, 'simulatePaid']);

@@ -14,11 +14,21 @@ class CourseController extends Controller
 {
     public function index(): JsonResponse
     {
-        return response()->json(['data' => Course::where('is_active', true)->orderBy('id')->get()]);
+        return response()->json(['data' => Course::published()->orderBy('id')->get()]);
     }
 
+    /**
+     * Drafts are hidden from the catalog, but students who already paid keep their learn page,
+     * and the course's instructor or an admin can preview it. The route is public, so the
+     * token is read here without requiring it.
+     */
     public function show(Course $course): JsonResponse
     {
+        if ($course->status !== Course::PUBLISHED) {
+            $user = auth('sanctum')->user();
+            abort_unless($user && ($user->hasPaidFor($course->id) || $user->can('manage', $course)), 404);
+        }
+
         return response()->json(['data' => $course]);
     }
 
